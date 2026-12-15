@@ -6,7 +6,8 @@ export type OrchestrationMode =
   | 'pipeline'
   | 'parallel'
   | 'debate'
-  | 'writer-critic';
+  | 'writer-critic'
+  | 'deep-research';
 
 export interface PublicModelInfo {
   id: string;
@@ -150,6 +151,61 @@ export interface StoredMessage {
   updatedAt: number;
 }
 
+export interface ProjectKnowledgeDoc {
+  id: string;
+  name: string;
+  content: string;
+  addedAt: number;
+}
+
+export interface ProjectWorkspace {
+  id: string;
+  name: string;
+  description: string;
+  systemInstructions: string;
+  defaultModelId?: string;
+  defaultMode?: OrchestrationMode;
+  knowledgeDocs: ProjectKnowledgeDoc[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PersonaPreset {
+  id: string;
+  name: string;
+  description: string;
+  systemPrompt: string;
+  preferredModelId?: string;
+  preferredMode?: OrchestrationMode;
+  temperature?: number;
+  builtIn?: boolean;
+}
+
+export interface MemoryEntry {
+  id: string;
+  content: string;
+  enabled: boolean;
+  category: 'preference' | 'project' | 'style' | 'fact';
+  createdAt: number;
+}
+
+export interface PromptTemplate {
+  id: string;
+  title: string;
+  category: 'coding' | 'research' | 'writing' | 'architecture' | 'review';
+  description: string;
+  prompt: string;
+  recommendedMode?: OrchestrationMode;
+}
+
+export interface BudgetOverrideSettings {
+  maxAgentCalls: number;
+  maxTotalTokens: number;
+  maxWallTimeMs: number;
+  maxLoopIterations: number;
+  maxConcurrency: number;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -157,6 +213,8 @@ export interface Conversation {
   selectedModelId: string;
   orchestrationMode?: OrchestrationMode;
   compareMode: boolean;
+  projectId?: string;
+  personaId?: string;
   draft: string;
   /** Map from parent message id (or '__root__') to selected child message id */
   selectedChildByParent: Record<string, string>;
@@ -170,6 +228,15 @@ export interface AppSettings {
   temperature: number;
   maxTokens: number;
   theme: ThemeMode;
+  projects?: ProjectWorkspace[];
+  activeProjectId?: string | null;
+  personas?: PersonaPreset[];
+  activePersonaId?: string;
+  memories?: MemoryEntry[];
+  memoryEnabled?: boolean;
+  promptTemplates?: PromptTemplate[];
+  compareModelIds?: [string, string] | [];
+  budgetOverrides?: BudgetOverrideSettings;
 }
 
 export interface ToastMessage {
@@ -182,11 +249,27 @@ export interface ToastMessage {
   persistent?: boolean;
 }
 
+export interface ArtifactProjectFile {
+  path: string;
+  language: string;
+  code: string;
+}
+
 export interface ArtifactPreview {
   id: string;
-  language: 'html' | 'svg' | 'markdown';
+  language: 'html' | 'svg' | 'markdown' | 'mermaid' | 'jsx' | 'tsx' | 'multi';
   title: string;
   code: string;
+  files?: ArtifactProjectFile[];
+  activeFilePath?: string;
+  versions?: Array<{
+    id: string;
+    code: string;
+    files?: ArtifactProjectFile[];
+    label: string;
+    createdAt: number;
+  }>;
+  sourceMessageId?: string;
 }
 
 export interface ActiveBranchNode {

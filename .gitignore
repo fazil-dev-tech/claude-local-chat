@@ -13,3 +13,4 @@ test-results/
 coverage/
 .DS_Store
 Thumbs.db
+web/public/vendor/

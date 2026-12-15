@@ -12,6 +12,7 @@ export default tseslint.config(
       'test-results/**',
       'coverage/**',
       '.vercel/**',
+      'web/public/vendor/**',
     ],
   },
   js.configs.recommended,

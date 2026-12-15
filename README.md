@@ -1,6 +1,6 @@
 # Claude Local — Localhost-Only Multi-Model & Multi-Agent Chat Workspace
 
-A production-quality, localhost-only (`127.0.0.1`) web chat workspace inspired by Claude's interface. Chat with up to **4 LLM/multimodal APIs** (plus **2 image generation endpoints** via sandboxed agent tools), switch between single-model chat, side-by-side Compare mode, and a **6-mode Multi-Agent DAG Orchestration Layer**, and keep 100% of your chat history locally in your browser with zero server-side database.
+A production-quality, localhost-only (`127.0.0.1`) & Vercel-ready web chat workspace inspired by Claude, Claude Code, ChatGPT, and Gemini. Chat with up to **4 LLM/multimodal APIs** (plus **2 image generation endpoints** via sandboxed agent tools), switch between single-model chat, custom-pair side-by-side Compare mode, and a **7-mode Multi-Agent DAG Orchestration Layer** (including **Deep Research** with SSRF-safe `web_search` & `fetch_url` tools), collaborate inside an interactive **Canvas & Multi-File ZIP Workspace** with live React JSX/TSX and Mermaid previews, organize chats inside **Projects + Knowledge Docs**, **Personas**, **Persistent Memory**, and **Slash Commands**, and keep 100% of your history locally in your browser with zero server-side database.
 
 ---
 
@@ -11,9 +11,9 @@ A production-quality, localhost-only (`127.0.0.1`) web chat workspace inspired b
 | Browser (React 19 + Vite 8 + TypeScript + Tailwind CSS v4)              |
 |                                                                         |
 |  +------------------+   +-------------------+   +--------------------+  |
-|  | Sidebar & Search |   | Message Stream UI |   | Artifacts-lite     |  |
-|  | Pinned & Date    |   | Agent Timeline +  |   | Sandboxed iframe   |  |
-|  | Groups           |   | Thinking + KaTeX  |   | (no same-origin)   |  |
+|  |  Sidebar & Projects |   | Message Stream UI |   | Canvas & Sandboxes |  |
+|  |  Pinned, Date Groups|   | Agent Timeline +  |   | HTML, JSX/TSX,     |  |
+|  |  Projects & Search  |   | Thinking + KaTeX  |   | Mermaid, SVG, Diff |  |
 |  +--------+---------+   +---------+---------+   +---------+----------+  |
 |           |                       |                       |             |
 |           +-----------+-----------+-----------------------+             |
@@ -34,11 +34,12 @@ A production-quality, localhost-only (`127.0.0.1`) web chat workspace inspired b
 |                 -> In-Memory Rate Limiter (60 req/min)                  |
 |                                                                         |
 |  2. Orchestration & Pipeline (server/src/agents/ & server/src/core/):   |
-|     - Modes: Single | Auto | Pipeline | Parallel DAG | Debate |         |
-|              Writer-Critic                                              |
+|     - Modes: Single | Auto | Deep Research | Pipeline | Parallel DAG |   |
+|              Debate | Writer-Critic                                     |
 |     - KeyHealthRegistry (healthy/cooling-down/dead + opt-in pools)      |
 |     - RunBudgetTracker + Global Kill Switch + AbortController cascade   |
-|     - Schema Repair (max 1 retry) + Allowlisted Tools (Flux image gen)  |
+|     - Schema Repair + ReAct Tool Loop (SSRF-safe web_search/fetch_url,  |
+|       Flux image gen, calculator, json_validate)                        |
 |                                                                         |
 |  3. Provider Adapters (server/src/providers/):                          |
 |     - modelA.ts  (default: Nemotron 3.5 Lightning 30B · OpenAI SSE)     |
@@ -128,9 +129,11 @@ npm run test:e2e       # Run Playwright Chromium E2E tests against prod server
 npm run verify         # Single CI check: lint + typecheck + test + build
 ```
 
-Keyboard shortcuts:
+Keyboard & composer shortcuts:
 - `Ctrl/Cmd + K` — Focus conversation search
 - `Ctrl/Cmd + Shift + O` — Start a new chat
+- `/` — Open Slash Command Palette (`/research`, `/pipeline`, `/parallel`, `/debate`, `/critic`, `/compare`, `/compact`, `/export`, `/plan`, `/build`, `/review`, `/debug`)
+- `@` — Insert Context Mentions (`@web`, `@canvas`, `@multifile`, `@doc:...`)
 - `Enter` / `Shift + Enter` — Send message / Insert newline
 - `Esc` — Stop streaming (or close modal/artifact preview)
 

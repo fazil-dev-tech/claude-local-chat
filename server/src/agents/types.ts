@@ -7,7 +7,8 @@ export type OrchestrationMode =
   | 'pipeline'
   | 'parallel'
   | 'debate'
-  | 'writer-critic';
+  | 'writer-critic'
+  | 'deep-research';
 
 export type AgentId =
   | 'router'
@@ -17,7 +18,12 @@ export type AgentId =
   | 'critic'
   | 'synthesizer';
 
-export type AgentToolName = 'calculator' | 'json_validate' | 'generate_image';
+export type AgentToolName =
+  | 'calculator'
+  | 'json_validate'
+  | 'generate_image'
+  | 'web_search'
+  | 'fetch_url';
 
 export type KeyHealthState = 'healthy' | 'cooling-down' | 'dead';
 

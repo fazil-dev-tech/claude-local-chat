@@ -9,21 +9,46 @@ interface CodeBlockProps {
   onOpenArtifact?: (artifact: ArtifactPreview) => void;
 }
 
-const PREVIEWABLE_LANGS: Record<string, 'html' | 'svg' | 'markdown'> = {
+const PREVIEWABLE_LANGS: Record<
+  string,
+  'html' | 'svg' | 'markdown' | 'mermaid' | 'jsx' | 'tsx'
+> = {
   html: 'html',
   htm: 'html',
   svg: 'svg',
   markdown: 'markdown',
   md: 'markdown',
+  mermaid: 'mermaid',
+  jsx: 'jsx',
+  tsx: 'tsx',
+};
+
+const TITLES: Record<'html' | 'svg' | 'markdown' | 'mermaid' | 'jsx' | 'tsx', string> = {
+  html: 'HTML Preview',
+  svg: 'SVG Graphic',
+  markdown: 'Markdown Document',
+  mermaid: 'Mermaid Diagram',
+  jsx: 'React JSX Preview',
+  tsx: 'React TSX Preview',
 };
 
 export function CodeBlock({ language, rawText, children, onOpenArtifact }: CodeBlockProps) {
   const [copied, setCopied] = useState(false);
   const cleanLang = (language || 'text').toLowerCase();
   const artifactKind = PREVIEWABLE_LANGS[cleanLang];
+  const lineCount = rawText.split(/\r?\n/).length;
+  const minChars =
+    artifactKind === 'mermaid' ? 16 : artifactKind === 'jsx' || artifactKind === 'tsx' ? 40 : 120;
+  const minLines = artifactKind === 'mermaid' ? 2 : 5;
+
   const canPreview =
-    Boolean(artifactKind && onOpenArtifact) &&
-    (rawText.length >= 120 || rawText.split(/\r?\n/).length >= 5);
+    Boolean(onOpenArtifact) &&
+    (artifactKind ? rawText.length >= minChars || lineCount >= minLines : lineCount >= 5);
+
+  const openCanvasLanguage = artifactKind ?? 'markdown';
+  const openCanvasCode = artifactKind
+    ? rawText
+    : `\`\`\`${cleanLang}\n${rawText}\n\`\`\``;
 
   const handleCopy = async () => {
     try {
@@ -40,27 +65,24 @@ export function CodeBlock({ language, rawText, children, onOpenArtifact }: CodeB
       <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--code-header)] px-3.5 py-1.5 text-xs text-[var(--text-secondary)]">
         <span className="font-mono font-medium uppercase tracking-wide">{cleanLang}</span>
         <div className="flex items-center gap-1.5">
-          {canPreview && artifactKind && onOpenArtifact && (
+          {canPreview && onOpenArtifact && (
             <button
               type="button"
               onClick={() =>
                 onOpenArtifact({
                   id: `block-${cleanLang}-${rawText.length}`,
-                  language: artifactKind,
-                  title:
-                    artifactKind === 'html'
-                      ? 'HTML Preview'
-                      : artifactKind === 'svg'
-                        ? 'SVG Graphic'
-                        : 'Markdown Document',
-                  code: rawText,
+                  language: openCanvasLanguage,
+                  title: artifactKind ? TITLES[artifactKind] : `${cleanLang.toUpperCase()} Canvas`,
+                  code: openCanvasCode,
+                  files: [{ path: `snippet.${cleanLang === 'mermaid' ? 'mmd' : cleanLang}`, language: cleanLang, code: rawText }],
+                  activeFilePath: `snippet.${cleanLang === 'mermaid' ? 'mmd' : cleanLang}`,
                 })
               }
               className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              title="Open in side panel preview"
+              title="Open in side panel Canvas"
             >
               <PanelRightOpen className="h-3.5 w-3.5" />
-              <span>Preview</span>
+              <span>{artifactKind ? 'Preview' : 'Canvas'}</span>
             </button>
           )}
           <button

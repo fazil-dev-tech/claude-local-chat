@@ -3,9 +3,11 @@ import {
   Columns2,
   Download,
   Eye,
+  FileText,
   PanelLeft,
   Settings,
   Sparkles,
+  UserCheck,
   Workflow,
 } from 'lucide-react';
 import { useChatStore } from '../store/chatStore';
@@ -20,6 +22,7 @@ interface TopBarProps {
 const MODE_LABELS: Array<{ value: OrchestrationMode; label: string }> = [
   { value: 'single', label: 'Single' },
   { value: 'auto', label: 'Auto Router' },
+  { value: 'deep-research', label: 'Deep Research' },
   { value: 'pipeline', label: 'Pipeline' },
   { value: 'parallel', label: 'Parallel DAG' },
   { value: 'debate', label: 'Debate' },
@@ -33,6 +36,8 @@ export function TopBar({ sidebarOpen, onToggleSidebar, onOpenSettings }: TopBarP
     mockMode,
     keyHealth,
     killSwitch,
+    settings,
+    activePersona,
     activeConversation,
     isActiveStreaming,
     preferredModelId,
@@ -44,7 +49,9 @@ export function TopBar({ sidebarOpen, onToggleSidebar, onOpenSettings }: TopBarP
     setConversationModel,
     setConversationMode,
     toggleCompareMode,
+    setActivePersona,
     exportAllChats,
+    exportConversationMarkdown,
     setInspectorOpen,
   } = useChatStore();
 
@@ -131,6 +138,24 @@ export function TopBar({ sidebarOpen, onToggleSidebar, onOpenSettings }: TopBarP
             </select>
           </div>
 
+          {/* Persona Selector */}
+          <div className="relative hidden items-center md:flex">
+            <UserCheck className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+            <select
+              aria-label="Active persona"
+              disabled={isActiveStreaming}
+              value={activePersona?.id ?? settings.activePersonaId}
+              onChange={(e) => void setActivePersona(e.target.value)}
+              className="max-w-[165px] appearance-none truncate rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-6 text-xs font-medium text-[var(--text-primary)] shadow-2xs transition hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-60"
+            >
+              {settings.personas.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {currentModel && !compareMode && currentMode === 'single' && (
             <div className="hidden items-center gap-1.5 text-[11px] text-[var(--text-muted)] lg:flex">
               <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5">
@@ -203,6 +228,18 @@ export function TopBar({ sidebarOpen, onToggleSidebar, onOpenSettings }: TopBarP
           <Columns2 className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Compare</span>
         </button>
+
+        {activeConversation && (
+          <button
+            type="button"
+            onClick={() => exportConversationMarkdown(activeConversation.id)}
+            title="Export active conversation as Markdown (.md)"
+            aria-label="Export active chat as Markdown"
+            className="hidden rounded-lg p-2 text-[var(--text-secondary)] hover:bg-black/5 hover:text-[var(--text-primary)] dark:hover:bg-white/10 sm:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <FileText className="h-4 w-4" />
+          </button>
+        )}
 
         <button
           type="button"

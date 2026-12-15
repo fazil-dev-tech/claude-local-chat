@@ -142,6 +142,11 @@ export async function* streamAnthropicFormat(
       yield { type: 'start', model: modelName };
 
       const contentBlocks = Array.isArray(data.content) ? data.content : [];
+      const thinkingText = contentBlocks
+        .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+        .filter((b) => b.type === 'thinking' && typeof b.thinking === 'string')
+        .map((b) => b.thinking as string)
+        .join('');
       const text = contentBlocks
         .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
         .filter((b) => b.type === 'text' && typeof b.text === 'string')
@@ -160,6 +165,9 @@ export async function* streamAnthropicFormat(
         return;
       }
 
+      if (thinkingText.length > 0) {
+        yield { type: 'reasoning', text: thinkingText };
+      }
       if (text.length > 0) {
         yield { type: 'delta', text };
       }
@@ -251,6 +259,13 @@ export async function* streamAnthropicFormat(
           yield { type: 'start', model: config.modelId };
         }
         const delta = (chunk.delta ?? {}) as Record<string, unknown>;
+        if (
+          delta.type === 'thinking_delta' &&
+          typeof delta.thinking === 'string' &&
+          delta.thinking.length > 0
+        ) {
+          yield { type: 'reasoning', text: delta.thinking };
+        }
         if (delta.type === 'text_delta' && typeof delta.text === 'string' && delta.text.length > 0) {
           emittedDelta = true;
           yield { type: 'delta', text: delta.text };

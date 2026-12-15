@@ -43,6 +43,7 @@ function AgentInspectorBody({
   onClose: () => void;
 }) {
   const {
+    settings,
     keyHealth,
     killSwitch,
     agentsInfo,
@@ -107,42 +108,51 @@ function AgentInspectorBody({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-main)] px-5 py-2 text-xs">
-          {inspectedTrace && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-main)] px-5 py-2 text-xs">
+          <div className="flex items-center gap-1">
+            {inspectedTrace && (
+              <button
+                type="button"
+                onClick={() => setTab('trace')}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  activeTab === 'trace'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Run Trace
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setTab('trace')}
+              onClick={() => setTab('keys')}
               className={`rounded-lg px-3 py-1.5 font-medium ${
-                activeTab === 'trace'
+                activeTab === 'keys'
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              Run Trace
+              Key Pool Health ({keyHealth.filter((k) => k.enabled).length})
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('agents')}
+              className={`rounded-lg px-3 py-1.5 font-medium ${
+                activeTab === 'agents'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Agent Definitions ({agentsInfo.length})
+            </button>
+          </div>
+          {settings.budgetOverrides && (
+            <span className="hidden font-mono text-[10px] text-[var(--text-muted)] md:inline">
+              Budget: {settings.budgetOverrides.maxAgentCalls} calls ·{' '}
+              {(settings.budgetOverrides.maxTotalTokens / 1000).toFixed(0)}k tok ·{' '}
+              {settings.budgetOverrides.maxConcurrency}x parallel
+            </span>
           )}
-          <button
-            type="button"
-            onClick={() => setTab('keys')}
-            className={`rounded-lg px-3 py-1.5 font-medium ${
-              activeTab === 'keys'
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            Key Pool Health ({keyHealth.filter((k) => k.enabled).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('agents')}
-            className={`rounded-lg px-3 py-1.5 font-medium ${
-              activeTab === 'agents'
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            Agent Definitions ({agentsInfo.length})
-          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 text-xs">

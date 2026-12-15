@@ -47,6 +47,7 @@ export const orchestrationModeSchema = z.enum([
   'parallel',
   'debate',
   'writer-critic',
+  'deep-research',
 ]);
 
 export const budgetOverrideSchema = z.object({

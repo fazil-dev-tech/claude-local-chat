@@ -4,6 +4,7 @@ import { ProviderRegistry } from '../../server/src/providers/index.js';
 import { createModelAAdapter } from '../../server/src/providers/modelA.js';
 import { createModelBAdapter } from '../../server/src/providers/modelB.js';
 import { createModelDAdapter } from '../../server/src/providers/modelD.js';
+import { streamGeminiFormat } from '../../server/src/providers/formats/gemini.js';
 import type { ModelConfig, StreamEvent } from '../../server/src/providers/types.js';
 
 function sseResponse(frames: string[], status = 200): Response {
@@ -297,5 +298,68 @@ describe('provider adapters and registry', () => {
       cosmosErr.push(ev);
     }
     expect(cosmosErr.some((e) => e.type === 'error' && e.code === 'UPSTREAM_5XX')).toBe(true);
+  });
+
+  it('extracts reasoning events from Anthropic thinking_delta and Gemini thought parts', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      sseResponse([
+        'event: message_start\n',
+        'data: {"type":"message_start","message":{"model":"claude-sonnet-4-20250514","usage":{"input_tokens":12}}}\n\n',
+        'event: content_block_delta\n',
+        'data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Checking edge cases..."}}\n\n',
+        'event: content_block_delta\n',
+        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Final answer"}}\n\n',
+        'event: message_delta\n',
+        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}\n\n',
+        'event: message_stop\n',
+        'data: {"type":"message_stop"}\n\n',
+      ]),
+    );
+
+    const anth = createModelBAdapter(baseAnthropicConfig, { mockMode: false, timeoutMs: 5000 });
+    const anthEvents: StreamEvent[] = [];
+    for await (const ev of anth.stream({
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Reason' }] }],
+      signal: new AbortController().signal,
+    })) {
+      anthEvents.push(ev);
+    }
+
+    expect(anthEvents).toContainEqual({ type: 'reasoning', text: 'Checking edge cases...' });
+    expect(anthEvents).toContainEqual({ type: 'delta', text: 'Final answer' });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      sseResponse([
+        'data: {"candidates":[{"content":{"parts":[{"text":"Step 1 analysis","thought":true},{"text":"Visible answer"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":8,"candidatesTokenCount":6}}\n\n',
+      ]),
+    );
+
+    const gemEvents: StreamEvent[] = [];
+    for await (const ev of streamGeminiFormat(
+      {
+        slot: 'C',
+        id: 'model-c',
+        displayName: 'Gemini Thinking',
+        format: 'gemini',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        apiKey: 'AIza-mock-test-key-1234',
+        authType: 'x-goog-api-key',
+        streaming: 'sse',
+        modelId: 'gemini-2.5-flash',
+        contextWindow: 1000000,
+        supportsImages: true,
+      },
+      {
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'Analyze' }] }],
+        signal: new AbortController().signal,
+      },
+      5000,
+    )) {
+      gemEvents.push(ev);
+    }
+
+    expect(gemEvents).toContainEqual({ type: 'reasoning', text: 'Step 1 analysis' });
+    expect(gemEvents).toContainEqual({ type: 'delta', text: 'Visible answer' });
+    expect(gemEvents[gemEvents.length - 1]).toEqual({ type: 'done', finishReason: 'stop' });
   });
 });

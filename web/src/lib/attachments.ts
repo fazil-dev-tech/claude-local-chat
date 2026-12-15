@@ -164,7 +164,7 @@ async function processImageFile(file: File, safeName: string): Promise<MessageAt
   };
 }
 
-async function extractPdfText(file: File, safeName: string): Promise<MessageAttachment> {
+async function extractPdfAttachments(file: File, safeName: string): Promise<MessageAttachment[]> {
   if (file.size > MAX_PDF_FILE_BYTES) {
     throw new Error(`PDF "${safeName}" exceeds the 15 MB limit.`);
   }
@@ -206,20 +206,61 @@ async function extractPdfText(file: File, safeName: string): Promise<MessageAtta
   }
 
   const fullText = pageTexts.join('\n\n').trim();
-  if (!fullText) {
+  if (fullText) {
+    return [
+      {
+        id: crypto.randomUUID(),
+        kind: 'text',
+        name: safeName,
+        mimeType: 'application/pdf',
+        sizeBytes: file.size,
+        extractedText: fullText,
+      },
+    ];
+  }
+
+  // Fallback for scanned / image-only PDFs: rasterize pages 1-3 to PNG images for vision models
+  const maxVisionPages = Math.min(pdf.numPages, 3);
+  const renderedImages: MessageAttachment[] = [];
+
+  for (let pageNum = 1; pageNum <= maxVisionPages; pageNum++) {
+    const page = await pdf.getPage(pageNum);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const maxDim = Math.max(baseViewport.width, baseViewport.height) || 1;
+    const scale = Math.min(2, MAX_IMAGE_DIMENSION / maxDim);
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+
+    await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+    const outputUrl = canvas.toDataURL('image/png');
+    const base64 = outputUrl.split(',')[1] ?? '';
+    if (base64) {
+      renderedImages.push({
+        id: crypto.randomUUID(),
+        kind: 'image',
+        name: `${safeName} (p${pageNum}.png)`,
+        mimeType: 'image/png',
+        sizeBytes: Math.round((base64.length * 3) / 4),
+        dataBase64: base64,
+        previewUrl: outputUrl,
+        width: canvas.width,
+        height: canvas.height,
+      });
+    }
+  }
+
+  if (renderedImages.length === 0) {
     throw new Error(
-      `No extractable text found in "${safeName}". Scanned image-only PDFs are not supported as text.`,
+      `No extractable text or renderable pages found in "${safeName}".`,
     );
   }
 
-  return {
-    id: crypto.randomUUID(),
-    kind: 'text',
-    name: safeName,
-    mimeType: 'application/pdf',
-    sizeBytes: file.size,
-    extractedText: fullText,
-  };
+  return renderedImages;
 }
 
 async function processTextFile(file: File, safeName: string): Promise<MessageAttachment> {
@@ -247,24 +288,29 @@ async function processTextFile(file: File, safeName: string): Promise<MessageAtt
   };
 }
 
-export async function processAttachedFile(file: File): Promise<MessageAttachment> {
+export async function processAttachedFileList(file: File): Promise<MessageAttachment[]> {
   const safeName = sanitizeFilename(file.name);
 
   if (IMAGE_MIME_SET.has(file.type)) {
-    return processImageFile(file, safeName);
+    return [await processImageFile(file, safeName)];
   }
 
   if (file.type === 'application/pdf' || getExtension(safeName) === 'pdf') {
-    return extractPdfText(file, safeName);
+    return extractPdfAttachments(file, safeName);
   }
 
   if (isTextFile(file)) {
-    return processTextFile(file, safeName);
+    return [await processTextFile(file, safeName)];
   }
 
   throw new Error(
     `Unsupported file type for "${safeName}". Attach PNG/JPEG/WebP/GIF images, PDFs, or text/code files.`,
   );
+}
+
+export async function processAttachedFile(file: File): Promise<MessageAttachment> {
+  const list = await processAttachedFileList(file);
+  return list[0]!;
 }
 
 export function formatBytes(bytes: number): string {

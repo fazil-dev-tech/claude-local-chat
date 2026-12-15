@@ -4,7 +4,7 @@ import { ArtifactPanel } from './components/ArtifactPanel';
 import { Composer } from './components/Composer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MessageList } from './components/MessageList';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
 import { TopBar } from './components/TopBar';
@@ -29,7 +29,13 @@ function ChatShell() {
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openSettings = useCallback((tab: SettingsTab = 'general') => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
 
   const handleSearchShortcut = useCallback(() => {
     setSidebarOpen(true);
@@ -73,7 +79,7 @@ function ChatShell() {
         onCloseMobile={() => {
           if (window.innerWidth < 1024) setSidebarOpen(false);
         }}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={openSettings}
         searchInputRef={searchInputRef}
       />
 
@@ -81,7 +87,7 @@ function ChatShell() {
         <TopBar
           sidebarOpen={sidebarOpen}
           onToggleSidebar={() => setSidebarOpen((o) => !o)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings('general')}
         />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -97,7 +103,11 @@ function ChatShell() {
         </div>
       </main>
 
-      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal
+        isOpen={settingsOpen}
+        initialTab={settingsTab}
+        onClose={() => setSettingsOpen(false)}
+      />
       <AgentInspectorModal />
       <ToastContainer />
     </div>

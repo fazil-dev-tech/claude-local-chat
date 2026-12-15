@@ -3,7 +3,14 @@ import type { AgentDefinition, AgentId, PublicAgentInfo } from './types.js';
 
 export const routerOutputSchema = z.object({
   complexity: z.enum(['simple', 'moderate', 'complex']),
-  recommendedMode: z.enum(['single', 'pipeline', 'parallel', 'debate', 'writer-critic']),
+  recommendedMode: z.enum([
+    'single',
+    'pipeline',
+    'parallel',
+    'debate',
+    'writer-critic',
+    'deep-research',
+  ]),
   needsVision: z.boolean().default(false),
   needsImageGen: z.boolean().default(false),
   reasoning: z.string().min(1).max(600),
@@ -25,6 +32,16 @@ export const plannerOutputSchema = z.object({
 export const researcherOutputSchema = z.object({
   summary: z.string().min(1).max(3000),
   keyFindings: z.array(z.string()).max(12).default([]),
+  citations: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(160),
+        url: z.string().min(1).max(500),
+        snippet: z.string().max(400).default(''),
+      }),
+    )
+    .max(10)
+    .default([]),
   openQuestions: z.array(z.string()).max(8).default([]),
   confidence: z.number().min(0).max(1).default(0.8),
 });
@@ -72,15 +89,15 @@ export const DEFAULT_AGENT_DEFINITIONS: Record<AgentId, AgentDefinition> = {
     description: 'Classifies request complexity and picks the optimal execution mode.',
     systemPrompt:
       '[AGENT_ROLE:router]\nYou are the request Router. Classify the user request and return ONLY valid JSON matching the schema:\n' +
-      '{"complexity":"simple|moderate|complex","recommendedMode":"single|pipeline|parallel|debate|writer-critic","needsVision":boolean,"needsImageGen":boolean,"reasoning":string}\n' +
-      'Choose "single" for simple questions, greetings, or short single-step queries. Choose "parallel", "pipeline", "writer-critic", or "debate" only when multi-step decomposition or independent verification genuinely improves quality.',
+      '{"complexity":"simple|moderate|complex","recommendedMode":"single|pipeline|parallel|debate|writer-critic|deep-research","needsVision":boolean,"needsImageGen":boolean,"reasoning":string}\n' +
+      'Choose "single" for simple questions, greetings, or short single-step queries. Choose "deep-research" for investigation, fact-finding, or comparative research tasks. Choose "parallel", "pipeline", "writer-critic", or "debate" only when multi-step decomposition or independent verification genuinely improves quality.',
     preferredModels: ['model-a', 'model-c', 'model-b'],
     temperature: 0.1,
     maxTokens: 1536,
     allowedTools: [],
     outputSchema: routerOutputSchema,
     outputSchemaDescription:
-      '{"complexity":"simple|moderate|complex","recommendedMode":"single|pipeline|parallel|debate|writer-critic","needsVision":boolean,"needsImageGen":boolean,"reasoning":string}',
+      '{"complexity":"simple|moderate|complex","recommendedMode":"single|pipeline|parallel|debate|writer-critic|deep-research","needsVision":boolean,"needsImageGen":boolean,"reasoning":string}',
     maxRetries: 1,
     timeoutMs: 25_000,
     critical: false,
@@ -110,15 +127,15 @@ export const DEFAULT_AGENT_DEFINITIONS: Record<AgentId, AgentDefinition> = {
     role: 'Researcher & Analyst',
     description: 'Analyzes requirements, multimodal inputs, and summarizes key constraints.',
     systemPrompt:
-      '[AGENT_ROLE:researcher]\nYou are a rigorous Researcher & Analyst. Examine the request, analyze requirements and edge cases, and return ONLY valid JSON:\n' +
-      '{"summary":string,"keyFindings":string[],"openQuestions":string[],"confidence":number}',
+      '[AGENT_ROLE:researcher]\nYou are a rigorous Researcher & Analyst. Examine the request, verify facts via tools when helpful, and return ONLY valid JSON:\n' +
+      '{"summary":string,"keyFindings":string[],"citations":[{"title":string,"url":string,"snippet":string}],"openQuestions":string[],"confidence":number}',
     preferredModels: ['model-c', 'model-a', 'model-b', 'model-d'],
     temperature: 0.3,
     maxTokens: 3072,
-    allowedTools: ['calculator', 'json_validate'],
+    allowedTools: ['web_search', 'fetch_url', 'calculator', 'json_validate'],
     outputSchema: researcherOutputSchema,
     outputSchemaDescription:
-      '{"summary":string,"keyFindings":string[],"openQuestions":string[],"confidence":number}',
+      '{"summary":string,"keyFindings":string[],"citations":[{"title":string,"url":string,"snippet":string}],"openQuestions":string[],"confidence":number}',
     maxRetries: 1,
     timeoutMs: 50_000,
     critical: false,
@@ -134,7 +151,7 @@ export const DEFAULT_AGENT_DEFINITIONS: Record<AgentId, AgentDefinition> = {
     preferredModels: ['model-a', 'model-b', 'model-c'],
     temperature: 0.2,
     maxTokens: 4096,
-    allowedTools: ['calculator', 'json_validate', 'generate_image'],
+    allowedTools: ['calculator', 'json_validate', 'generate_image', 'web_search'],
     outputSchema: coderOutputSchema,
     outputSchemaDescription:
       '{"summary":string,"deliverables":[{"title":string,"language":string,"content":string}],"edgeCasesHandled":string[],"notes":string}',

@@ -105,6 +105,7 @@ export async function* streamGeminiFormat(
     chunk: Record<string, unknown>,
   ): {
     text: string;
+    reasoning: string;
     finishReason?: string;
     blocked: boolean;
     inputTokens?: number;
@@ -112,7 +113,7 @@ export async function* streamGeminiFormat(
   } => {
     const promptFeedback = chunk.promptFeedback as Record<string, unknown> | undefined;
     if (promptFeedback && typeof promptFeedback.blockReason === 'string') {
-      return { text: '', blocked: true };
+      return { text: '', reasoning: '', blocked: true };
     }
 
     const candidates = Array.isArray(chunk.candidates) ? chunk.candidates : [];
@@ -120,19 +121,26 @@ export async function* streamGeminiFormat(
     const finish = typeof first.finishReason === 'string' ? first.finishReason : undefined;
 
     if (finish && SAFETY_REASONS.has(finish)) {
-      return { text: '', finishReason: finish, blocked: true };
+      return { text: '', reasoning: '', finishReason: finish, blocked: true };
     }
 
     const content = (first.content ?? {}) as Record<string, unknown>;
-    const parts = Array.isArray(content.parts) ? content.parts : [];
+    const parts = (Array.isArray(content.parts) ? content.parts : []).filter(
+      (p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'),
+    );
+    const reasoning = parts
+      .filter((p) => p.thought === true && typeof p.text === 'string')
+      .map((p) => p.text as string)
+      .join('');
     const text = parts
-      .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
-      .map((p) => (typeof p.text === 'string' ? p.text : ''))
+      .filter((p) => p.thought !== true && typeof p.text === 'string')
+      .map((p) => p.text as string)
       .join('');
 
     const usage = chunk.usageMetadata as Record<string, unknown> | undefined;
     return {
       text,
+      reasoning,
       finishReason: finish,
       blocked: false,
       inputTokens: typeof usage?.promptTokenCount === 'number' ? usage.promptTokenCount : undefined,
@@ -182,6 +190,9 @@ export async function* streamGeminiFormat(
         return;
       }
 
+      if (extracted.reasoning.length > 0) {
+        yield { type: 'reasoning', text: extracted.reasoning };
+      }
       if (extracted.text.length > 0) {
         yield { type: 'delta', text: extracted.text };
       }
@@ -268,6 +279,9 @@ export async function* streamGeminiFormat(
         return;
       }
 
+      if (extracted.reasoning.length > 0) {
+        yield { type: 'reasoning', text: extracted.reasoning };
+      }
       if (extracted.text.length > 0) {
         yield { type: 'delta', text: extracted.text };
       }

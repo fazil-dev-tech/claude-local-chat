@@ -46,7 +46,7 @@ All endpoints bind exclusively to `127.0.0.1` and reject non-localhost `Host`, f
 - **Rate limit**: `RATE_LIMIT_RPM` (default `60` req/min). Body max: `20 MB`.
 - **Request Schema (`chatRequestSchema` in `server/src/core/validation.ts`)**:
   - `modelId`: string (1..128)
-  - `mode`: `'single' | 'auto' | 'pipeline' | 'parallel' | 'debate' | 'writer-critic'` (default `'single'`)
+  - `mode`: `'single' | 'auto' | 'pipeline' | 'parallel' | 'debate' | 'writer-critic' | 'deep-research'` (default `'single'`)
   - `budget?`: `{ maxAgentCalls?, maxTotalTokens?, maxWallTimeMs?, maxLoopIterations?, maxConcurrency? }`
   - `messages`: `1..200` messages; each text part `<= 100,000` chars; images `png|jpeg|webp|gif` base64 `<= 14MB` chars
   - `system?`: string (`<= 100,000` chars)
@@ -64,7 +64,7 @@ All endpoints bind exclusively to `127.0.0.1` and reject non-localhost `Host`, f
   ```
 - **SSE Events (`200 text/event-stream`)**:
   - `start`: `{ type: "start", model }`
-  - `reasoning`: `{ type: "reasoning", text }` (thinking tokens when model emits `reasoning_content`)
+  - `reasoning`: `{ type: "reasoning", text }` (thinking tokens from OpenAI `reasoning_content`, Anthropic `thinking_delta`, and Gemini `thought: true` parts)
   - `delta`: `{ type: "delta", text }` (final assistant response tokens)
   - `notice`: `{ type: "notice", code: "CONTEXT_TRIMMED" | "IMAGES_AUTO_DESCRIBED", message, droppedCount? }`
   - `usage`: `{ type: "usage", inputTokens?, outputTokens? }`

@@ -12,11 +12,12 @@ import {
   computeInputHash,
   formatScratchpadForAgent,
   summarizeAgentStructuredOutput,
+  wrapUntrustedAgentOutput,
 } from './context.js';
 import { executeDag, validateAndSortDag } from './dag.js';
 import { loadAgentDefinitions } from './definitions.js';
 import type { KeyHealthRegistry } from './keyRegistry.js';
-import { validateWithSingleRepair } from './schemaRepair.js';
+import { validateAgainstSchema, validateWithSingleRepair } from './schemaRepair.js';
 import { executeAllowlistedTool } from './tools.js';
 import type {
   AgentDefinition,
@@ -291,6 +292,13 @@ async function runSingleAgentCall(options: {
 }
 
 const TOOL_TAG_RE = /\[TOOL:([a-z0-9_]+)\s+(\{[\s\S]*?\})\]/gi;
+const KNOWN_TOOLS = new Set<AgentToolName>([
+  'calculator',
+  'json_validate',
+  'generate_image',
+  'web_search',
+  'fetch_url',
+]);
 
 async function processToolDirectives(
   rawText: string,
@@ -298,11 +306,14 @@ async function processToolDirectives(
   scratchpad: RunScratchpad,
   deps: OrchestratorDependencies,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<{ count: number; feedbackParts: string[] }> {
   const matches = [...rawText.matchAll(TOOL_TAG_RE)];
-  for (const m of matches.slice(0, 2)) {
+  const feedbackParts: string[] = [];
+  let count = 0;
+
+  for (const m of matches.slice(0, 3)) {
     const toolName = (m[1] ?? '').toLowerCase() as AgentToolName;
-    if (toolName !== 'calculator' && toolName !== 'json_validate' && toolName !== 'generate_image') {
+    if (!KNOWN_TOOLS.has(toolName)) {
       continue;
     }
     let args: Record<string, unknown>;
@@ -311,17 +322,27 @@ async function processToolDirectives(
     } catch {
       continue;
     }
+    count += 1;
     const res = await executeAllowlistedTool(
       agent,
       { name: toolName, args },
       { mockMode: deps.config.mockMode, keyRegistry: deps.keyRegistry, signal },
     );
     if (!res.ok) {
-      scratchpad.warnings.push(res.error || `Tool ${toolName} denied.`);
-    } else if (res.artifactMarkdown) {
-      scratchpad.generatedArtifacts.push(res.artifactMarkdown);
+      const msg = res.error || `Tool ${toolName} failed.`;
+      scratchpad.warnings.push(msg);
+      feedbackParts.push(`[TOOL_RESULT:${toolName} ERROR]\n${msg}`);
+    } else {
+      if (res.artifactMarkdown) {
+        scratchpad.generatedArtifacts.push(res.artifactMarkdown);
+      }
+      if (res.output) {
+        feedbackParts.push(`[TOOL_RESULT:${toolName} OK]\n${res.output.slice(0, 6000)}`);
+      }
     }
   }
+
+  return { count, feedbackParts };
 }
 
 export async function* orchestrateChatRun(
@@ -528,20 +549,27 @@ export async function* orchestrateChatRun(
         keyId: acquired.keyId,
       });
 
-      const sysPrompt =
+      const baseSysPrompt =
         options.streamToFinal && req.system?.trim()
           ? `${cleanText(req.system)}\n\n${agent.systemPrompt}`
           : agent.systemPrompt;
+      const toolGuide =
+        !options.streamToFinal && agent.id !== 'synthesizer' && agent.allowedTools.length > 0
+          ? `\n\nAllowed tools (use ONLY if helpful before returning your final JSON): ${agent.allowedTools.join(', ')}.\n` +
+            `To call a tool, output [TOOL:tool_name {"query":"..." | "url":"..." | "expression":"..." | "json":"..." | "prompt":"..."}] and wait for the tool result turn before emitting final JSON.`
+          : '';
+      const sysPrompt = `${baseSysPrompt}${toolGuide}`;
 
+      const turnMessages: ChatMessage[] = [{ role: 'user', content: userContent }];
       const callTimeout = Math.min(agent.timeoutMs, Math.max(2000, budget.getRemainingWallTimeMs()));
-      const callOutcome = await runSingleAgentCall({
+      let callOutcome = await runSingleAgentCall({
         agent,
         nodeId: options.nodeId,
         model: candidate,
         keyId: acquired.keyId,
         apiKeySecret: acquired.secret,
         systemPrompt: sysPrompt,
-        messages: [{ role: 'user', content: userContent }],
+        messages: turnMessages,
         temperature: options.streamToFinal && req.temperature !== undefined ? req.temperature : agent.temperature,
         maxTokens: options.streamToFinal && req.maxTokens !== undefined ? Math.min(req.maxTokens, agent.maxTokens) : agent.maxTokens,
         signal: runController.signal,
@@ -570,6 +598,96 @@ export async function* orchestrateChatRun(
 
       budget.addTokens(callOutcome.inputTokens, callOutcome.outputTokens);
       emitBudget();
+
+      // ReAct tool-use loop (up to 2 rounds) when a structured specialist invokes tools before returning valid JSON
+      if (
+        callOutcome.ok &&
+        !options.streamToFinal &&
+        agent.id !== 'synthesizer' &&
+        agent.allowedTools.length > 0
+      ) {
+        let totalToolInput = callOutcome.inputTokens;
+        let totalToolOutput = callOutcome.outputTokens;
+        for (let round = 0; round < 2; round++) {
+          if (runController.signal.aborted) break;
+          const alreadyValidJson = validateAgainstSchema(callOutcome.text, agent.outputSchema).ok;
+          if (alreadyValidJson) break;
+
+          const toolRes = await processToolDirectives(
+            callOutcome.text,
+            agent,
+            scratchpad,
+            deps,
+            runController.signal,
+          );
+          if (toolRes.count === 0 || toolRes.feedbackParts.length === 0) break;
+
+          const canContinue = budget.checkBeforeCall();
+          if (!canContinue.ok) {
+            scratchpad.warnings.push(canContinue.reason);
+            break;
+          }
+          budget.consumeCall();
+          emitBudget();
+          channel.push({
+            type: 'agent_delta',
+            runId,
+            nodeId: options.nodeId,
+            agentId: agent.id,
+            text: `\n[Ran ${toolRes.count} tool call(s)]\n`,
+          });
+
+          turnMessages.push(
+            { role: 'assistant', content: [{ type: 'text', text: callOutcome.text }] },
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'text',
+                  text:
+                    `${wrapUntrustedAgentOutput('tool_results', toolRes.feedbackParts.join('\n\n'))}\n\n` +
+                    'Using those tool results, now return ONLY valid JSON matching your required schema.',
+                },
+              ],
+            },
+          );
+
+          const nextOutcome = await runSingleAgentCall({
+            agent,
+            nodeId: `${options.nodeId}:tool${round + 1}`,
+            model: candidate,
+            keyId: acquired.keyId,
+            apiKeySecret: acquired.secret,
+            systemPrompt: sysPrompt,
+            messages: turnMessages,
+            temperature: agent.temperature,
+            maxTokens: agent.maxTokens,
+            signal: runController.signal,
+            timeoutMs: Math.min(agent.timeoutMs, Math.max(2000, budget.getRemainingWallTimeMs())),
+            keyRegistry: deps.keyRegistry,
+            disableThinking: true,
+            onDelta: (chunk) => {
+              channel.push({
+                type: 'agent_delta',
+                runId,
+                nodeId: options.nodeId,
+                agentId: agent.id,
+                text: chunk,
+              });
+            },
+          });
+          totalToolInput += nextOutcome.inputTokens;
+          totalToolOutput += nextOutcome.outputTokens;
+          budget.addTokens(nextOutcome.inputTokens, nextOutcome.outputTokens);
+          emitBudget();
+          callOutcome = {
+            ...nextOutcome,
+            inputTokens: totalToolInput,
+            outputTokens: totalToolOutput,
+          };
+          if (!callOutcome.ok) break;
+        }
+      }
 
       if (!callOutcome.ok) {
         const latencyMs = Date.now() - startedAt;
@@ -773,6 +891,8 @@ export async function* orchestrateChatRun(
       let effectiveMode: Exclude<OrchestrationMode, 'auto'> =
         req.mode === 'auto' ? 'parallel' : req.mode;
 
+      let routerNeedsImageGen = false;
+
       if (req.mode === 'auto') {
         channel.push({
           type: 'plan',
@@ -796,6 +916,7 @@ export async function* orchestrateChatRun(
         const routed = routerRes.structured as
           | { recommendedMode?: OrchestrationMode; needsImageGen?: boolean }
           | undefined;
+        routerNeedsImageGen = Boolean(routed?.needsImageGen);
 
         if (!routerRes.ok || routed?.recommendedMode === 'single') {
           const singleModelId =
@@ -832,9 +953,13 @@ export async function* orchestrateChatRun(
 
       channel.push({ type: 'start', model: `orchestrator:${effectiveMode}` });
 
-      // If user explicitly wants image generation and mock/live tool exists, track in budget & timeline
+      // If user explicitly wants image generation (or Router flagged needsImageGen), track in budget & timeline
       const lowerGoal = userGoal.toLowerCase();
-      if (lowerGoal.includes('generate image') || lowerGoal.includes('create an image')) {
+      if (
+        routerNeedsImageGen ||
+        lowerGoal.includes('generate image') ||
+        lowerGoal.includes('create an image')
+      ) {
         const imgBudgetCheck = budget.checkBeforeCall();
         if (!imgBudgetCheck.ok) {
           scratchpad.warnings.push(imgBudgetCheck.reason);
@@ -1139,6 +1264,88 @@ export async function* orchestrateChatRun(
             break;
           }
         }
+      } else if (effectiveMode === 'deep-research') {
+        channel.push({
+          type: 'plan',
+          runId,
+          mode: 'deep-research',
+          nodes: [
+            { id: 'plan_research', title: 'Research Scope & Queries', agentId: 'planner', dependsOn: [] },
+            { id: 'research_1', title: 'Primary Evidence & Sources', agentId: 'researcher', dependsOn: ['plan_research'] },
+            { id: 'research_2', title: 'Counterpoints & Verification', agentId: 'researcher', dependsOn: ['plan_research'] },
+            { id: 'critic_1', title: 'Source & Fact Audit', agentId: 'critic', dependsOn: ['research_1', 'research_2'] },
+            { id: 'synth_1', title: 'Citation-Backed Report', agentId: 'synthesizer', dependsOn: ['critic_1'] },
+          ],
+        });
+
+        const planRes = await executeSpecialistNode({
+          nodeId: 'plan_research',
+          agentId: 'planner',
+          instructions:
+            'Decompose this research topic into 2 complementary investigation tasks for "researcher" (include web_search queries and angles). Return valid planner JSON.',
+          includeUserImages: containsImages,
+        });
+
+        const plannedResearch = (
+          (planRes.structured as { tasks?: Array<{ id: string; title: string; agentId: AgentId; instructions: string }> })
+            ?.tasks ?? []
+        )
+          .filter((t) => t.agentId === 'researcher')
+          .slice(0, 3);
+
+        const researchNodes: DagNodeSpec[] =
+          plannedResearch.length >= 2
+            ? plannedResearch.map((t, i) => ({
+                id: `research_${i + 1}`,
+                title: t.title,
+                agentId: 'researcher' as const,
+                instructions: `${t.instructions}\nUse web_search / fetch_url tools when helpful and populate citations[].`,
+                dependsOn: [],
+              }))
+            : [
+                {
+                  id: 'research_1',
+                  title: 'Primary Evidence & Architecture',
+                  agentId: 'researcher',
+                  instructions:
+                    'Investigate primary facts, authoritative documentation, and core mechanisms using web_search/fetch_url when needed. Populate citations[].',
+                  dependsOn: [],
+                },
+                {
+                  id: 'research_2',
+                  title: 'Trade-offs, Counterpoints & Edge Cases',
+                  agentId: 'researcher',
+                  instructions:
+                    'Investigate benchmarks, limitations, alternatives, and security/reliability edge cases using web_search when needed. Populate citations[].',
+                  dependsOn: [],
+                },
+              ];
+
+        const researchResults = await executeDag(
+          researchNodes,
+          async (node) =>
+            executeSpecialistNode({
+              nodeId: node.id,
+              agentId: 'researcher',
+              instructions: node.instructions,
+              includeUserImages: containsImages,
+            }),
+          {
+            maxConcurrency: budgetCfg.maxConcurrency,
+            signal: runController.signal,
+            shouldStop: () => !budget.checkBeforeCall().ok,
+          },
+        );
+
+        const primaryModelUsed = Array.from(researchResults.values()).find((r) => r.modelUsed)?.modelUsed;
+
+        await executeSpecialistNode({
+          nodeId: 'critic_1',
+          agentId: 'critic',
+          instructions:
+            'Audit all gathered research findings and citations for gaps, unsupported claims, contradictions, or bias.',
+          excludeModelIds: primaryModelUsed ? [primaryModelUsed] : [],
+        });
       }
 
       if (runController.signal.aborted) {
@@ -1151,7 +1358,9 @@ export async function* orchestrateChatRun(
         nodeId: 'synth_1',
         agentId: 'synthesizer',
         instructions:
-          'Deliver the final comprehensive answer for the user based on the verified specialist outputs in the scratchpad.',
+          effectiveMode === 'deep-research'
+            ? 'Synthesize a structured Deep Research report with clear sections, inline Markdown links [Title](url) from gathered citations, and a final Sources list.'
+            : 'Deliver the final comprehensive answer for the user based on the verified specialist outputs in the scratchpad.',
         streamToFinal: true,
       });
 

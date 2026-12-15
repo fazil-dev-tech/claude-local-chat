@@ -16,7 +16,11 @@ import { DagValidationError, executeDag, validateAndSortDag } from '../../server
 import { KeyHealthRegistry } from '../../server/src/agents/keyRegistry.js';
 import { orchestrateChatRun, type OrchestratorStreamEvent } from '../../server/src/agents/orchestrator.js';
 import { validateWithSingleRepair } from '../../server/src/agents/schemaRepair.js';
-import { evaluateSafeMath, executeAllowlistedTool } from '../../server/src/agents/tools.js';
+import {
+  assertSafePublicUrl,
+  evaluateSafeMath,
+  executeAllowlistedTool,
+} from '../../server/src/agents/tools.js';
 import { createApp } from '../../server/src/app.js';
 import { loadConfig } from '../../server/src/config.js';
 import { ProviderRegistry } from '../../server/src/providers/index.js';
@@ -446,5 +450,61 @@ describe('Multi-agent orchestration modes, failover, budget exhaustion, cancella
       partialText: 'Partial synth answer ',
     });
     expect(events[events.length - 1]).toEqual({ type: 'done', finishReason: 'error' });
+  });
+
+  it('blocks SSRF targets in assertSafePublicUrl and supports ReAct tool-calling + deep-research mode', async () => {
+    await expect(assertSafePublicUrl('http://localhost:3000')).rejects.toThrow(/SSRF_BLOCKED/i);
+    await expect(assertSafePublicUrl('http://127.0.0.1/secret')).rejects.toThrow(/SSRF_BLOCKED/i);
+    await expect(assertSafePublicUrl('http://169.254.169.254/latest/meta-data')).rejects.toThrow(
+      /SSRF_BLOCKED/i,
+    );
+    await expect(assertSafePublicUrl('http://10.0.0.1/internal')).rejects.toThrow(/SSRF_BLOCKED/i);
+    await expect(assertSafePublicUrl('http://192.168.1.1/router')).rejects.toThrow(/SSRF_BLOCKED/i);
+    await expect(assertSafePublicUrl('http://[::1]:8080/')).rejects.toThrow(/SSRF_BLOCKED/i);
+    await expect(assertSafePublicUrl('ftp://example.com/file')).rejects.toThrow(/Only http/i);
+    await expect(assertSafePublicUrl('https://user:pass@example.com/')).rejects.toThrow(
+      /embedded credentials/i,
+    );
+
+    const publicUrl = await assertSafePublicUrl('https://93.184.216.34/docs');
+    expect(publicUrl.hostname).toBe('93.184.216.34');
+
+    const cfg = loadConfig({ PORT: '3000', MOCK: '1' });
+    const reg = new ProviderRegistry(cfg);
+    const keyReg = new KeyHealthRegistry(cfg);
+    const killSwitch = new KillSwitchManager();
+
+    const researchEvents: OrchestratorStreamEvent[] = [];
+    for await (const ev of orchestrateChatRun(
+      {
+        mode: 'deep-research',
+        modelId: 'model-a',
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: '[mock:react-tool] Investigate WebContainers security' }],
+          },
+        ],
+        requestId: 'test-deep-research',
+        signal: new AbortController().signal,
+      },
+      { config: cfg, registry: reg, keyRegistry: keyReg, killSwitch },
+    )) {
+      researchEvents.push(ev);
+    }
+
+    const planEvent = researchEvents.find((e) => e.type === 'plan');
+    expect(planEvent).toBeDefined();
+    expect(planEvent?.type === 'plan' ? planEvent.mode : null).toBe('deep-research');
+
+    const researcherDone = researchEvents.find(
+      (e) => e.type === 'agent_done' && e.agentId === 'researcher',
+    );
+    expect(researcherDone).toBeDefined();
+    expect(researchEvents.some((e) => e.type === 'delta')).toBe(true);
+    expect(researchEvents[researchEvents.length - 1]).toEqual({
+      type: 'done',
+      finishReason: 'stop',
+    });
   });
 });

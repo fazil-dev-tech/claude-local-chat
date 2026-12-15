@@ -15,6 +15,10 @@ import {
   Sparkles,
   ThumbsDown,
   ThumbsUp,
+  Volume2,
+  VolumeX,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 import { formatBytes } from '../lib/attachments';
 import { ROOT_PARENT_KEY } from '../lib/constants';
@@ -59,14 +63,31 @@ export function MessageItem({
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(message.text);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
+  const [speaking, setSpeaking] = useState(false);
 
   const isStreaming = message.status === 'streaming';
   const parentKey = message.parentId ?? ROOT_PARENT_KEY;
 
   const artifact = useMemo(() => {
     if (message.role !== 'assistant' || isStreaming) return null;
-    return extractLargeArtifact(message.text, message.id);
-  }, [message.id, message.role, message.text, isStreaming]);
+    return extractLargeArtifact(message.text, message.id, message.agentTrace);
+  }, [message.agentTrace, message.id, message.role, message.text, isStreaming]);
+
+  const toggleSpeak = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(message.text.slice(0, 6000));
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
 
   const handleCopy = async () => {
     try {
@@ -96,19 +117,30 @@ export function MessageItem({
             <div className="mb-2.5 flex flex-wrap gap-2">
               {message.attachments.map((att) =>
                 att.kind === 'image' && att.previewUrl ? (
-                  <div
+                  <button
                     key={att.id}
-                    className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                    type="button"
+                    onClick={() =>
+                      setLightboxImage({
+                        src: att.previewUrl!,
+                        name: sanitizeFilename(att.name),
+                      })
+                    }
+                    className="group/img relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left"
+                    title="Click to zoom image"
                   >
                     <img
                       src={att.previewUrl}
                       alt={sanitizeFilename(att.name)}
                       className="max-h-44 max-w-[220px] object-contain"
                     />
+                    <span className="absolute right-1.5 top-1.5 rounded bg-black/55 p-1 text-white opacity-0 transition group-hover/img:opacity-100">
+                      <ZoomIn className="h-3 w-3" />
+                    </span>
                     <div className="truncate px-2 py-1 text-[10px] text-[var(--text-muted)]">
                       {sanitizeFilename(att.name)}
                     </div>
-                  </div>
+                  </button>
                 ) : (
                   <div
                     key={att.id}
@@ -334,6 +366,7 @@ export function MessageItem({
             setInspectedTrace(trace);
             setInspectorOpen(true);
           }}
+          onOpenArtifact={setActiveArtifact}
         />
       )}
 
@@ -568,6 +601,20 @@ export function MessageItem({
             >
               <ThumbsDown className="h-3.5 w-3.5" />
             </button>
+
+            {message.text.trim().length > 0 && typeof window !== 'undefined' && 'speechSynthesis' in window && (
+              <button
+                type="button"
+                onClick={toggleSpeak}
+                title={speaking ? 'Stop reading aloud' : 'Read response aloud'}
+                aria-label={speaking ? 'Stop reading aloud' : 'Read response aloud'}
+                className={`rounded-md p-1 hover:bg-black/5 dark:hover:bg-white/10 ${
+                  speaking ? 'text-[var(--accent)]' : ''
+                }`}
+              >
+                {speaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+            )}
           </div>
 
           {message.usage &&
@@ -586,6 +633,34 @@ export function MessageItem({
                   : ''}
               </div>
             )}
+        </div>
+      )}
+
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Image preview: ${lightboxImage.name}`}
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <div className="mb-2 flex w-full max-w-4xl items-center justify-between text-xs text-white">
+            <span className="truncate font-medium">{lightboxImage.name}</span>
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label="Close image preview"
+              className="rounded-lg bg-white/15 p-1.5 hover:bg-white/25"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <img
+            src={lightboxImage.src}
+            alt={lightboxImage.name}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl"
+          />
         </div>
       )}
     </article>

@@ -8,19 +8,24 @@ import {
   ChevronRight,
   Clock,
   Cpu,
+  ExternalLink,
+  FolderArchive,
   Search,
   Sparkles,
   Wrench,
 } from 'lucide-react';
-import type { AgentRunTrace } from '../types/chat';
+import { normalizeStructuredDeliverables } from '../lib/markdownStreaming';
+import { sanitizeUrl } from '../lib/sanitize';
+import type { AgentRunTrace, ArtifactPreview } from '../types/chat';
 
 interface AgentTimelineProps {
   trace: AgentRunTrace;
   isStreaming: boolean;
   onInspect: (trace: AgentRunTrace) => void;
+  onOpenArtifact?: (artifact: ArtifactPreview) => void;
 }
 
-export function AgentTimeline({ trace, isStreaming, onInspect }: AgentTimelineProps) {
+export function AgentTimeline({ trace, isStreaming, onInspect, onOpenArtifact }: AgentTimelineProps) {
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const expanded = userExpanded ?? isStreaming;
 
@@ -156,9 +161,108 @@ export function AgentTimeline({ trace, isStreaming, onInspect }: AgentTimelinePr
                     {step.error || step.outputSummary || step.partialText}
                   </p>
                 )}
+
+                <StepStructuredExtras
+                  output={step.structuredOutput}
+                  runId={trace.runId}
+                  nodeId={step.nodeId}
+                  onOpenArtifact={onOpenArtifact}
+                />
               </div>
             ))}
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StepStructuredExtras({
+  output,
+  runId,
+  nodeId,
+  onOpenArtifact,
+}: {
+  output: unknown;
+  runId: string;
+  nodeId: string;
+  onOpenArtifact?: (artifact: ArtifactPreview) => void;
+}) {
+  if (!output || typeof output !== 'object') return null;
+
+  const obj = output as Record<string, unknown>;
+  const citations = Array.isArray(obj.citations)
+    ? obj.citations.filter(
+        (c): c is { title?: string; url: string } =>
+          Boolean(c && typeof c === 'object' && typeof (c as { url?: unknown }).url === 'string'),
+      )
+    : [];
+  const deliverables = normalizeStructuredDeliverables(obj.deliverables);
+  const criticScore = typeof obj.score === 'number' ? obj.score : undefined;
+
+  if (citations.length === 0 && deliverables.length === 0 && criticScore === undefined) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-1.5 pt-0.5">
+      {criticScore !== undefined && (
+        <div className="inline-flex items-center gap-1.5 rounded bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+          <span>Review Score: {criticScore}/100</span>
+          {typeof obj.approved === 'boolean' && (
+            <span
+              className={
+                obj.approved
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-amber-600 dark:text-amber-400'
+              }
+            >
+              · {obj.approved ? 'Approved' : 'Revision suggested'}
+            </span>
+          )}
+        </div>
+      )}
+
+      {citations.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {citations.slice(0, 6).map((cit, i) => {
+            const safeHref = sanitizeUrl(cit.url);
+            if (!safeHref) return null;
+            return (
+              <a
+                key={i}
+                href={safeHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] text-[var(--accent)] hover:underline"
+              >
+                <ExternalLink className="h-2.5 w-2.5" />
+                <span className="max-w-[180px] truncate">{cit.title || cit.url}</span>
+              </a>
+            );
+          })}
+        </div>
+      )}
+
+      {deliverables.length > 0 && onOpenArtifact && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              onOpenArtifact({
+                id: `${runId}-${nodeId}-bundle`,
+                language: 'multi',
+                title: `Agent Deliverables (${deliverables.length} files)`,
+                code: deliverables[0]!.code,
+                files: deliverables,
+                activeFilePath: deliverables[0]!.path,
+              })
+            }
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:opacity-90"
+          >
+            <FolderArchive className="h-3 w-3" />
+            <span>Open {deliverables.length} file(s) in Canvas / ZIP</span>
+          </button>
         </div>
       )}
     </div>

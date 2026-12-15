@@ -1,7 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getActiveBranch } from '../lib/branch';
 import { DEFAULT_SETTINGS, ROOT_PARENT_KEY } from '../lib/constants';
-import { buildExportBundle, parseImportJson, triggerJsonDownload } from '../lib/exportImport';
+import {
+  buildConversationMarkdown,
+  buildExportBundle,
+  parseImportJson,
+  triggerJsonDownload,
+  triggerMarkdownDownload,
+} from '../lib/exportImport';
 import {
   fetchAgentsOverview,
   fetchKeyHealth,
@@ -17,6 +23,7 @@ import {
   deleteConversationFromStorage,
   loadAllConversations,
   loadSettings,
+  normalizeSettings,
   onStorageQuotaExceeded,
   saveConversation,
   saveManyConversations,
@@ -31,13 +38,86 @@ import type {
   Conversation,
   KeyHealthSnapshot,
   KillSwitchStatus,
+  MemoryEntry,
   MessageAttachment,
   OrchestrationMode,
+  PersonaPreset,
+  ProjectWorkspace,
+  PromptTemplate,
   PublicAgentInfo,
   PublicModelInfo,
   StoredMessage,
   ToastMessage,
 } from '../types/chat';
+
+function composeEffectiveSystemPrompt(
+  rawSettings: AppSettings,
+  conv: Conversation | null,
+): string {
+  const settings = normalizeSettings(rawSettings);
+  const sections: string[] = [];
+  if (settings.systemPrompt.trim()) {
+    sections.push(settings.systemPrompt.trim());
+  }
+
+  const personaId = conv?.personaId ?? settings.activePersonaId;
+  const persona = settings.personas.find((p) => p.id === personaId);
+  if (persona && persona.systemPrompt.trim()) {
+    sections.push(`<active_persona name="${persona.name}">\n${persona.systemPrompt.trim()}\n</active_persona>`);
+  }
+
+  const projectId = conv?.projectId ?? settings.activeProjectId ?? undefined;
+  const project = projectId ? settings.projects.find((p) => p.id === projectId) : undefined;
+  if (project) {
+    const projectLines: string[] = [`<project_workspace name="${project.name}">`];
+    if (project.systemInstructions.trim()) {
+      projectLines.push(`<instructions>\n${project.systemInstructions.trim()}\n</instructions>`);
+    }
+    let remainingBudget = 16_000;
+    for (const doc of project.knowledgeDocs.slice(0, 6)) {
+      if (remainingBudget <= 200) break;
+      const slice = doc.content.slice(0, remainingBudget);
+      remainingBudget -= slice.length;
+      projectLines.push(`<knowledge_doc name="${doc.name}">\n${slice}\n</knowledge_doc>`);
+    }
+    projectLines.push('</project_workspace>');
+    sections.push(projectLines.join('\n'));
+  }
+
+  if (settings.memoryEnabled) {
+    const activeMemories = settings.memories.filter((m) => m.enabled && m.content.trim());
+    if (activeMemories.length > 0) {
+      let memBudget = 4_000;
+      const memLines: string[] = [];
+      for (const mem of activeMemories.slice(0, 25)) {
+        const line = `- [${mem.category}] ${mem.content.trim()}`;
+        if (memBudget - line.length < 0) break;
+        memBudget -= line.length;
+        memLines.push(line);
+      }
+      if (memLines.length > 0) {
+        sections.push(`<persistent_memory>\n${memLines.join('\n')}\n</persistent_memory>`);
+      }
+    }
+  }
+
+  return sections.join('\n\n');
+}
+
+function pickCompareModels(
+  enabledModels: PublicModelInfo[],
+  allModels: PublicModelInfo[],
+  settings: AppSettings,
+): PublicModelInfo[] {
+  const custom = settings.compareModelIds;
+  if (Array.isArray(custom) && custom.length === 2 && custom[0] !== custom[1]) {
+    const first = enabledModels.find((m) => m.id === custom[0]);
+    const second = enabledModels.find((m) => m.id === custom[1]);
+    if (first && second) return [first, second];
+  }
+  if (enabledModels.length >= 2) return enabledModels.slice(0, 2);
+  return (enabledModels.length > 0 ? enabledModels : allModels).slice(0, 2);
+}
 
 function buildApiMessage(msg: StoredMessage): ApiChatMessage | null {
   const parts: ApiChatMessage['content'] = [];
@@ -112,7 +192,13 @@ interface ChatContextValue {
   conversations: Conversation[];
   activeConversation: Conversation | null;
   activeBranch: ActiveBranchNode[];
-  settings: AppSettings;
+  settings: Required<AppSettings>;
+  activeProject: ProjectWorkspace | null;
+  activePersona: PersonaPreset | null;
+  unassignedDraft: string;
+  setUnassignedDraft: (text: string) => void;
+  composerFocusTick: number;
+  requestComposerInsert: (text: string, mode?: OrchestrationMode) => void;
   toasts: ToastMessage[];
   activeArtifact: ArtifactPreview | null;
   streamingConversationIds: Set<string>;
@@ -130,6 +216,8 @@ interface ChatContextValue {
   deleteConversation: (id: string) => void;
   setConversationModel: (id: string, modelId: string) => void;
   setConversationMode: (id: string, mode: OrchestrationMode) => void;
+  setConversationProject: (id: string, projectId?: string) => void;
+  setConversationPersona: (id: string, personaId?: string) => void;
   toggleCompareMode: (id: string) => void;
   updateDraft: (id: string, draft: string) => void;
   switchBranch: (conversationId: string, parentKey: string, targetMessageId: string) => void;
@@ -155,7 +243,20 @@ interface ChatContextValue {
   ) => Promise<void>;
   selectCompareWinner: (conversationId: string, parentId: string, chosenId: string) => void;
   updateSettings: (next: AppSettings) => Promise<void>;
+  setActiveProject: (projectId: string | null) => Promise<void>;
+  upsertProject: (project: ProjectWorkspace) => Promise<void>;
+  deleteProject: (projectId: string) => Promise<void>;
+  setActivePersona: (personaId: string) => Promise<void>;
+  upsertPersona: (persona: PersonaPreset) => Promise<void>;
+  deletePersona: (personaId: string) => Promise<void>;
+  addMemory: (content: string, category?: MemoryEntry['category']) => Promise<void>;
+  toggleMemory: (id: string) => Promise<void>;
+  deleteMemory: (id: string) => Promise<void>;
+  upsertPromptTemplate: (tpl: PromptTemplate) => Promise<void>;
+  deletePromptTemplate: (id: string) => Promise<void>;
   exportAllChats: () => void;
+  exportConversationMarkdown: (conversationId?: string) => void;
+  compactActiveConversation: () => void;
   importChatsFromJson: (rawJson: string) => Promise<number>;
   clearAllChats: () => Promise<void>;
   refreshModels: () => Promise<void>;
@@ -186,7 +287,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [preferredModelId, setPreferredModelId] = useState<string>('model-a');
   const [preferredMode, setPreferredMode] = useState<OrchestrationMode>('single');
   const [preferredCompareMode, setPreferredCompareMode] = useState<boolean>(false);
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<Required<AppSettings>>(DEFAULT_SETTINGS);
+  const [unassignedDraft, setUnassignedDraft] = useState<string>('');
+  const [composerFocusTick, setComposerFocusTick] = useState<number>(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [activeArtifact, setActiveArtifact] = useState<ArtifactPreview | null>(null);
   const [streamingIds, setStreamingIds] = useState<Set<string>>(new Set());
@@ -194,7 +297,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [draftAttachments, setDraftAttachments] = useState<MessageAttachment[]>([]);
 
   const conversationsRef = useRef<Conversation[]>([]);
-  const settingsRef = useRef<AppSettings>(settings);
+  const settingsRef = useRef<Required<AppSettings>>(settings);
   const activeIdRef = useRef<string | null>(activeConversationId);
   const modelsRef = useRef<PublicModelInfo[]>([]);
 
@@ -563,6 +666,40 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [mutateConversation],
   );
 
+  const setConversationProject = useCallback(
+    (id: string, projectId?: string) => {
+      mutateConversation(id, (c) => ({ ...c, projectId: projectId || undefined }));
+    },
+    [mutateConversation],
+  );
+
+  const setConversationPersona = useCallback(
+    (id: string, personaId?: string) => {
+      mutateConversation(id, (c) => ({ ...c, personaId: personaId || undefined }));
+    },
+    [mutateConversation],
+  );
+
+  const requestComposerInsert = useCallback(
+    (text: string, mode?: OrchestrationMode) => {
+      const curId = activeIdRef.current;
+      if (mode) {
+        if (curId) {
+          mutateConversation(curId, (c) => ({ ...c, orchestrationMode: mode }));
+        } else {
+          setPreferredMode(mode);
+        }
+      }
+      if (curId) {
+        mutateConversation(curId, (c) => ({ ...c, draft: text }), { persist: true, broadcast: false });
+      } else {
+        setUnassignedDraft(text);
+      }
+      setComposerFocusTick((n) => n + 1);
+    },
+    [mutateConversation],
+  );
+
   const toggleCompareMode = useCallback(
     (id: string) => {
       mutateConversation(id, (c) => ({ ...c, compareMode: !c.compareMode }));
@@ -805,8 +942,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         {
           modelId: model.id,
           mode,
+          budget: settingsRef.current.budgetOverrides,
           messages: apiMessages,
-          system: settingsRef.current.systemPrompt,
+          system: composeEffectiveSystemPrompt(settingsRef.current, startingConv ?? null),
           temperature: settingsRef.current.temperature,
           maxTokens: settingsRef.current.maxTokens,
         },
@@ -1033,6 +1171,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           conv = {
             ...createEmptyConversation(defaultModelId, preferredMode),
             compareMode: preferredCompareMode,
+            ...(settingsRef.current.activeProjectId
+              ? { projectId: settingsRef.current.activeProjectId }
+              : {}),
+            ...(settingsRef.current.activePersonaId
+              ? { personaId: settingsRef.current.activePersonaId }
+              : {}),
           };
         }
         const shouldAutoTitle =
@@ -1046,7 +1190,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         const enabledModels = modelsRef.current.filter((m) => m.enabled);
         const targetModels: PublicModelInfo[] =
           conv.compareMode && modeToRun === 'single'
-            ? enabledModels.slice(0, 2)
+            ? pickCompareModels(enabledModels, modelsRef.current, settingsRef.current)
             : [
                 modelsRef.current.find((m) => m.id === conv!.selectedModelId) ??
                   enabledModels[0] ??
@@ -1386,10 +1530,231 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateSettings = useCallback(async (next: AppSettings) => {
-    setSettings(next);
-    await saveSettings(next);
+    const normalized = normalizeSettings(next);
+    settingsRef.current = normalized;
+    setSettings(normalized);
+    await saveSettings(normalized);
     publishSyncEvent({ type: 'settings_changed' });
   }, []);
+
+  const setActiveProject = useCallback(
+    async (projectId: string | null) => {
+      const nextProject = projectId
+        ? settingsRef.current.projects.find((p) => p.id === projectId) ?? null
+        : null;
+      await updateSettings({
+        ...settingsRef.current,
+        activeProjectId: nextProject ? nextProject.id : null,
+      });
+      if (nextProject?.defaultMode) setPreferredMode(nextProject.defaultMode);
+      if (nextProject?.defaultModelId) setPreferredModelId(nextProject.defaultModelId);
+    },
+    [updateSettings],
+  );
+
+  const upsertProject = useCallback(
+    async (project: ProjectWorkspace) => {
+      const now = Date.now();
+      const stamped: ProjectWorkspace = {
+        ...project,
+        createdAt: project.createdAt || now,
+        updatedAt: now,
+        knowledgeDocs: project.knowledgeDocs.map((d) => ({
+          ...d,
+          addedAt: d.addedAt || now,
+        })),
+      };
+      const list = settingsRef.current.projects;
+      const exists = list.some((p) => p.id === stamped.id);
+      const nextProjects = exists
+        ? list.map((p) => (p.id === stamped.id ? stamped : p))
+        : [...list, stamped];
+      await updateSettings({ ...settingsRef.current, projects: nextProjects });
+    },
+    [updateSettings],
+  );
+
+  const deleteProject = useCallback(
+    async (projectId: string) => {
+      const nextProjects = settingsRef.current.projects.filter((p) => p.id !== projectId);
+      await updateSettings({
+        ...settingsRef.current,
+        projects: nextProjects,
+        activeProjectId:
+          settingsRef.current.activeProjectId === projectId
+            ? null
+            : settingsRef.current.activeProjectId,
+      });
+    },
+    [updateSettings],
+  );
+
+  const setActivePersona = useCallback(
+    async (personaId: string) => {
+      const persona = settingsRef.current.personas.find((p) => p.id === personaId);
+      if (!persona) return;
+      await updateSettings({
+        ...settingsRef.current,
+        activePersonaId: persona.id,
+        ...(typeof persona.temperature === 'number' ? { temperature: persona.temperature } : {}),
+      });
+      if (persona.preferredMode) {
+        setPreferredMode(persona.preferredMode);
+      }
+      if (persona.preferredModelId) {
+        setPreferredModelId(persona.preferredModelId);
+      }
+      const curId = activeIdRef.current;
+      if (curId) {
+        mutateConversation(curId, (c) => ({
+          ...c,
+          personaId: persona.id,
+          ...(persona.preferredMode ? { orchestrationMode: persona.preferredMode } : {}),
+        }));
+      }
+    },
+    [mutateConversation, updateSettings],
+  );
+
+  const upsertPersona = useCallback(
+    async (persona: PersonaPreset) => {
+      const list = settingsRef.current.personas;
+      const exists = list.some((p) => p.id === persona.id);
+      const nextPersonas = exists
+        ? list.map((p) => (p.id === persona.id ? persona : p))
+        : [...list, persona];
+      await updateSettings({ ...settingsRef.current, personas: nextPersonas });
+    },
+    [updateSettings],
+  );
+
+  const deletePersona = useCallback(
+    async (personaId: string) => {
+      const nextPersonas = settingsRef.current.personas.filter((p) => p.id !== personaId);
+      await updateSettings({
+        ...settingsRef.current,
+        personas: nextPersonas,
+        activePersonaId:
+          settingsRef.current.activePersonaId === personaId
+            ? DEFAULT_SETTINGS.activePersonaId
+            : settingsRef.current.activePersonaId,
+      });
+    },
+    [updateSettings],
+  );
+
+  const addMemory = useCallback(
+    async (content: string, category: MemoryEntry['category'] = 'preference') => {
+      const trimmed = content.trim();
+      if (!trimmed) return;
+      const entry: MemoryEntry = {
+        id: crypto.randomUUID(),
+        content: trimmed,
+        category,
+        enabled: true,
+        createdAt: Date.now(),
+      };
+      await updateSettings({
+        ...settingsRef.current,
+        memories: [entry, ...settingsRef.current.memories],
+      });
+    },
+    [updateSettings],
+  );
+
+  const toggleMemory = useCallback(
+    async (id: string) => {
+      await updateSettings({
+        ...settingsRef.current,
+        memories: settingsRef.current.memories.map((m) =>
+          m.id === id ? { ...m, enabled: !m.enabled } : m,
+        ),
+      });
+    },
+    [updateSettings],
+  );
+
+  const deleteMemory = useCallback(
+    async (id: string) => {
+      await updateSettings({
+        ...settingsRef.current,
+        memories: settingsRef.current.memories.filter((m) => m.id !== id),
+      });
+    },
+    [updateSettings],
+  );
+
+  const upsertPromptTemplate = useCallback(
+    async (tpl: PromptTemplate) => {
+      const list = settingsRef.current.promptTemplates;
+      const exists = list.some((t) => t.id === tpl.id);
+      const nextTpls = exists ? list.map((t) => (t.id === tpl.id ? tpl : t)) : [...list, tpl];
+      await updateSettings({ ...settingsRef.current, promptTemplates: nextTpls });
+    },
+    [updateSettings],
+  );
+
+  const deletePromptTemplate = useCallback(
+    async (id: string) => {
+      await updateSettings({
+        ...settingsRef.current,
+        promptTemplates: settingsRef.current.promptTemplates.filter((t) => t.id !== id),
+      });
+    },
+    [updateSettings],
+  );
+
+  const exportConversationMarkdown = useCallback(
+    (conversationId?: string) => {
+      const targetId = conversationId ?? activeIdRef.current;
+      const conv = conversationsRef.current.find((c) => c.id === targetId);
+      if (!conv) {
+        pushToast({ kind: 'warning', message: 'No active conversation to export.' });
+        return;
+      }
+      triggerMarkdownDownload(conv);
+      pushToast({ kind: 'success', message: `Exported "${conv.title}" as Markdown.` });
+    },
+    [pushToast],
+  );
+
+  const compactActiveConversation = useCallback(() => {
+    const curId = activeIdRef.current;
+    const conv = conversationsRef.current.find((c) => c.id === curId);
+    if (!conv) {
+      pushToast({ kind: 'info', message: 'Start a conversation before compacting context.' });
+      return;
+    }
+    const md = buildConversationMarkdown(conv);
+    const trimmedSummary = md.slice(0, 6000);
+    const nextConv: Conversation = {
+      ...createEmptyConversation(conv.selectedModelId, conv.orchestrationMode ?? 'single'),
+      title: `[Compact] ${conv.title}`.slice(0, 120),
+      ...(conv.projectId ? { projectId: conv.projectId } : {}),
+      ...(conv.personaId ? { personaId: conv.personaId } : {}),
+      draft:
+        `Continue from this compacted conversation context (keep prior architectural decisions and constraints):\n\n` +
+        `${trimmedSummary}\n\nNext task: `,
+    };
+    commitConversation((prev) => [nextConv, ...prev], nextConv);
+    setActiveConversationId(nextConv.id);
+    setActiveArtifact(null);
+    pushToast({
+      kind: 'success',
+      title: 'Conversation Compacted',
+      message: 'Created a fresh clean context seeded with your conversation summary.',
+    });
+  }, [commitConversation, pushToast]);
+
+  const activeProject = useMemo(() => {
+    const projectId = activeConversation?.projectId ?? settings.activeProjectId;
+    return projectId ? settings.projects.find((p) => p.id === projectId) ?? null : null;
+  }, [activeConversation?.projectId, settings.activeProjectId, settings.projects]);
+
+  const activePersona = useMemo(() => {
+    const personaId = activeConversation?.personaId ?? settings.activePersonaId;
+    return settings.personas.find((p) => p.id === personaId) ?? settings.personas[0] ?? null;
+  }, [activeConversation?.personaId, settings.activePersonaId, settings.personas]);
 
   const importChatsFromJson = useCallback(
     async (rawJson: string): Promise<number> => {
@@ -1447,6 +1812,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     activeConversation,
     activeBranch,
     settings,
+    activeProject,
+    activePersona,
+    unassignedDraft,
+    setUnassignedDraft,
+    composerFocusTick,
+    requestComposerInsert,
     toasts,
     activeArtifact,
     streamingConversationIds: streamingIds,
@@ -1464,6 +1835,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     deleteConversation,
     setConversationModel,
     setConversationMode,
+    setConversationProject,
+    setConversationPersona,
     toggleCompareMode,
     updateDraft,
     switchBranch,
@@ -1481,7 +1854,20 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     editUserMessage,
     selectCompareWinner,
     updateSettings,
+    setActiveProject,
+    upsertProject,
+    deleteProject,
+    setActivePersona,
+    upsertPersona,
+    deletePersona,
+    addMemory,
+    toggleMemory,
+    deleteMemory,
+    upsertPromptTemplate,
+    deletePromptTemplate,
     exportAllChats,
+    exportConversationMarkdown,
+    compactActiveConversation,
     importChatsFromJson,
     clearAllChats,
     refreshModels,

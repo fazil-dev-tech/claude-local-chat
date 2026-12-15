@@ -246,7 +246,41 @@ export async function clearAllConversationsFromStorage(): Promise<void> {
   }
 }
 
-export async function loadSettings(): Promise<AppSettings> {
+export function normalizeSettings(stored?: Partial<AppSettings> | null): Required<AppSettings> {
+  const s = stored ?? {};
+  const personas =
+    Array.isArray(s.personas) && s.personas.length > 0
+      ? s.personas
+      : DEFAULT_SETTINGS.personas;
+  const promptTemplates =
+    Array.isArray(s.promptTemplates) && s.promptTemplates.length > 0
+      ? s.promptTemplates
+      : DEFAULT_SETTINGS.promptTemplates;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...s,
+    projects: Array.isArray(s.projects) ? s.projects : [],
+    activeProjectId: typeof s.activeProjectId === 'string' ? s.activeProjectId : null,
+    personas,
+    activePersonaId:
+      typeof s.activePersonaId === 'string' && personas.some((p) => p.id === s.activePersonaId)
+        ? s.activePersonaId
+        : DEFAULT_SETTINGS.activePersonaId,
+    memories: Array.isArray(s.memories) ? s.memories : [],
+    memoryEnabled: typeof s.memoryEnabled === 'boolean' ? s.memoryEnabled : true,
+    promptTemplates,
+    compareModelIds:
+      Array.isArray(s.compareModelIds) && s.compareModelIds.length === 2
+        ? [s.compareModelIds[0], s.compareModelIds[1]]
+        : [],
+    budgetOverrides: {
+      ...DEFAULT_SETTINGS.budgetOverrides,
+      ...(s.budgetOverrides ?? {}),
+    },
+  };
+}
+
+export async function loadSettings(): Promise<Required<AppSettings>> {
   try {
     const db = await openDb();
     const stored = await new Promise<Partial<AppSettings> | undefined>((resolve, reject) => {
@@ -255,10 +289,10 @@ export async function loadSettings(): Promise<AppSettings> {
       req.onsuccess = () => resolve(req.result as Partial<AppSettings> | undefined);
       req.onerror = () => reject(req.error);
     });
-    return { ...DEFAULT_SETTINGS, ...(stored ?? {}) };
+    return normalizeSettings(stored);
   } catch {
     const stored = lsReadJson<Partial<AppSettings>>(LS_SETTINGS_KEY, {});
-    return { ...DEFAULT_SETTINGS, ...stored };
+    return normalizeSettings(stored);
   }
 }
 

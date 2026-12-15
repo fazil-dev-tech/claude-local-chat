@@ -35,6 +35,6 @@
   ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.mjs?__route=$1" },
-    { "source": "/((?!api/|artifact-sandbox\\.html|assets/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|artifact-sandbox\\.html|assets/|vendor/).*)", "destination": "/index.html" }
   ]
 }

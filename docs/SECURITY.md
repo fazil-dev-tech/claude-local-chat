@@ -20,10 +20,14 @@
    - Filenames sanitized via `sanitizeFilename()`.
    - HTML artifacts run inside `/artifact-sandbox.html` framed with `<iframe sandbox="allow-scripts">` (NO `allow-same-origin`), an injected zero-network CSP `<meta>`, and an ephemeral in-memory `localStorage`/`sessionStorage` shim so apps like games initialize without `SecurityError` or parent storage access.
    - SVG artifacts are sanitized with `DOMPurify` (`FORBID_TAGS: ['script', 'foreignObject']`) and rendered with `sandbox=""`.
-5. **Agent Safety & Isolation (`server/src/agents/`)**:
+   - React JSX/TSX Canvas artifacts compile strictly with `sucrase` (`eval`-free) and inject a locally built `React 19` IIFE bundle (`/vendor/sandbox-react.js`) inside `<iframe sandbox="allow-scripts">` (no `allow-same-origin`) with </script> tag escaping and `default-src 'none'`.
+   - Mermaid diagrams compile with `securityLevel: 'strict'` + `htmlLabels: false`, pass through `DOMPurify` SVG sanitization, and render inside `<iframe sandbox="">`.
+5. **Agent Safety, SSRF Guard & Isolation (`server/src/agents/`)**:
    - All downstream agent/tool outputs wrapped in `<untrusted_agent_data>` isolation tags.
-   - Strict per-agent tool allowlists (`calculator`, `json_validate`, `generate_image`). No shell, filesystem, or `.env` access.
-   - Safe recursive-descent math parser (`evaluateSafeMath`) with zero `eval()` or `new Function()`.
+   - Strict per-agent tool allowlists (`calculator`, `json_validate`, `generate_image`, `web_search`, `fetch_url`). No shell, filesystem, or `.env` access.
+   - `fetch_url` enforces `assertSafePublicUrl()` blocking localhost, RFC1918/CGNAT/link-local/IPv6 private ranges, cloud metadata hosts (`169.254.169.254`, `metadata.google.internal`), embedded credentials, DNS-rebinding private resolutions, and unsafe redirects.
+   - ZIP downloads sanitize path segments to prevent path traversal / zip-slip (`web/src/lib/zipExport.ts`).
+   - Safe recursive-descent math parser (`evaluateSafeMath`) with zero dynamic code evaluation.
 
 ---
 

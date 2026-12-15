@@ -11,11 +11,12 @@
 | - IndexedDB + localStorage  |                                   |  RequestId -> Helmet ->          |
 | - BroadcastChannel Sync     |                                   |  LocalhostOnly -> RateLimiter    |
 | - DOMPurify + Sandboxed     |                                   +----------------+-----------------+
-|   Artifact Iframe           |                                                    |
+|   Canvas & React/Mermaid  |                                                    |
 +-----------------------------+                                   +----------------v-----------------+
                                                                   | Core & Orchestration Layer       |
                                                                   | - core/pipeline.ts (single)      |
-                                                                  | - agents/orchestrator.ts (multi) |
+                                                                  | - agents/orchestrator.ts (7 modes|
+                                                                  |   incl. deep-research & ReAct)   |
                                                                   | - agents/dag.ts (parallelism)    |
                                                                   | - agents/budget.ts (kill switch) |
                                                                   | - agents/keyRegistry.ts (health) |
@@ -24,10 +25,10 @@
                                                                   +----------------v-----------------+
                                                                   | Provider Adapters (stateless)    |
                                                                   | - formats/openai.ts (NIM/OAI)    |
-                                                                  | - formats/anthropic.ts           |
-                                                                  | - formats/gemini.ts              |
+                                                                  | - formats/anthropic.ts (thinking)|
+                                                                  | - formats/gemini.ts (thought)    |
                                                                   | - custom.ts (Cosmos / custom)    |
-                                                                  | - tools.ts (Flux image gen)      |
+                                                                  | - tools.ts (SSRF web, Flux, math)|
                                                                   | - mock.ts (MOCK=1 simulator)     |
                                                                   +----------------+-----------------+
                                                                                    |

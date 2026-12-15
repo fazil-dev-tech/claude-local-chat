@@ -1,4 +1,5 @@
 import type {
+  BudgetOverrideSettings,
   BudgetSnapshot,
   KeyHealthSnapshot,
   KillSwitchStatus,
@@ -25,6 +26,7 @@ export interface ApiChatMessage {
 export interface ChatStreamRequest {
   modelId: string;
   mode?: OrchestrationMode;
+  budget?: Partial<BudgetOverrideSettings>;
   messages: ApiChatMessage[];
   system?: string;
   temperature?: number;

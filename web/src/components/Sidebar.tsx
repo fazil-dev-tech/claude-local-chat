@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  FolderKanban,
+  FolderPlus,
   MessageSquarePlus,
   Monitor,
   Moon,
@@ -13,6 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import type { SettingsTab } from './SettingsModal';
 import { getStorageBackendName } from '../lib/storage';
 import { useChatStore } from '../store/chatStore';
 import type { Conversation, ThemeMode } from '../types/chat';
@@ -20,7 +23,7 @@ import type { Conversation, ThemeMode } from '../types/chat';
 interface SidebarProps {
   isOpen: boolean;
   onCloseMobile: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: SettingsTab) => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
 }
 
@@ -58,6 +61,7 @@ export function Sidebar({
     togglePinConversation,
     deleteConversation,
     updateSettings,
+    setActiveProject,
   } = useChatStore();
 
   const [query, setQuery] = useState('');
@@ -72,12 +76,15 @@ export function Sidebar({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return conversations;
     return conversations.filter((conv) => {
+      if (settings.activeProjectId && conv.projectId !== settings.activeProjectId) {
+        return false;
+      }
+      if (!q) return true;
       if (conv.title.toLowerCase().includes(q)) return true;
       return Object.values(conv.messages).some((m) => m.text.toLowerCase().includes(q));
     });
-  }, [conversations, query]);
+  }, [conversations, query, settings.activeProjectId]);
 
   const grouped = useMemo(() => {
     const map = new Map<DateGroup, Conversation[]>();
@@ -156,6 +163,35 @@ export function Sidebar({
             aria-label="Close sidebar"
           >
             <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Project Workspace selector */}
+        <div className="flex items-center gap-1.5 px-3 pb-2">
+          <div className="relative flex-1">
+            <FolderKanban className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--accent)]" />
+            <select
+              aria-label="Filter by project workspace"
+              value={settings.activeProjectId ?? ''}
+              onChange={(e) => void setActiveProject(e.target.value || null)}
+              className="w-full appearance-none rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-6 text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+            >
+              <option value="">All Workspaces ({conversations.length})</option>
+              {settings.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.knowledgeDocs.length} docs)
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenSettings('projects')}
+            title="Manage project workspaces"
+            aria-label="Manage project workspaces"
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
           </button>
         </div>
 
@@ -301,7 +337,7 @@ export function Sidebar({
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={onOpenSettings}
+              onClick={() => onOpenSettings('general')}
               className="flex flex-1 items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-black/5 hover:text-[var(--text-primary)] dark:hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <Settings className="h-4 w-4" />

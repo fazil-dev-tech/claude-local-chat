@@ -170,4 +170,87 @@ test.describe('Claude Local Chat E2E Smoke Suite', () => {
     await activeRow.hover();
     await activeRow.getByLabel(/Delete/i).click();
   });
+
+  test('slash commands, Deep Research mode, multi-file Canvas/Diff/ZIP, React JSX sandbox, and Projects', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    const composer = page.getByLabel('Message input');
+    await expect(composer).toBeVisible();
+
+    // 12. Slash commands -> switch to Deep Research + send query
+    await composer.fill('/res');
+    const slashMenu = page.getByTestId('slash-command-menu');
+    await expect(slashMenu).toBeVisible();
+    await slashMenu.getByText('/research').click();
+    await expect(page.getByLabel('Orchestration mode')).toHaveValue('deep-research');
+
+    await composer.fill('[mock:react-tool] Investigate WebContainers architecture');
+    await page.getByLabel('Send message').click();
+    const drTimeline = page.getByTestId('agent-timeline').first();
+    await expect(drTimeline).toBeVisible({ timeout: 10000 });
+    await expect(drTimeline).toContainText('deep-research', { timeout: 15000 });
+    await expect(page.getByTestId('assistant-message').first()).toContainText('out tokens', {
+      timeout: 15000,
+    });
+
+    // 13. Multi-file project bundle + Canvas editor + Diff + ZIP download
+    await page.getByTestId('new-chat-button').click();
+    await page.getByLabel('Orchestration mode').selectOption('single');
+    await composer.fill('[mock:multifile] Build TypeScript project');
+    await page.getByLabel('Send message').click();
+    const openBundleBtn = page.getByRole('button', { name: /Open Project Bundle/i });
+    await expect(openBundleBtn).toBeVisible({ timeout: 10000 });
+    await openBundleBtn.click();
+
+    const panel = page.getByTestId('artifact-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByTestId('artifact-file-tabs')).toBeVisible();
+
+    await panel.getByRole('button', { name: 'Canvas' }).click();
+    const editor = panel.getByLabel('Canvas code editor');
+    const originalCode = await editor.inputValue();
+    await editor.fill(`${originalCode}\n// edited in canvas`);
+    await panel.getByRole('button', { name: /Apply/i }).click();
+    await panel.getByRole('button', { name: 'Diff' }).click();
+    await expect(panel).toContainText('+1');
+
+    const [zipDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      panel.getByLabel('Download project zip').click(),
+    ]);
+    expect(zipDownload.suggestedFilename()).toMatch(/\.zip$/);
+    await page.getByLabel('Close artifact panel').click();
+
+    // 14. React JSX live sandboxed execution (zero allow-same-origin)
+    await composer.fill('[mock:jsx] Interactive JSX counter');
+    await page.getByLabel('Send message').click();
+    const openJsxBtn = page.getByRole('button', {
+      name: /Open React (?:JSX|TSX) Preview in side panel/i,
+    });
+    await expect(openJsxBtn).toBeVisible({ timeout: 10000 });
+    await openJsxBtn.click();
+
+    await expect(panel).toBeVisible();
+    const jsxSandbox = await panel.locator('iframe').getAttribute('sandbox');
+    expect(jsxSandbox).toBe('allow-scripts');
+    expect(jsxSandbox).not.toContain('allow-same-origin');
+    const jsxFrame = panel.frameLocator('iframe');
+    await expect(jsxFrame.locator('#jsx-count')).toHaveText('0', { timeout: 10000 });
+    await jsxFrame.locator('#jsx-inc').click();
+    await expect(jsxFrame.locator('#jsx-count')).toHaveText('1', { timeout: 5000 });
+    await page.getByLabel('Close artifact panel').click();
+
+    // 15. Projects workspace creation in Settings -> Sidebar filter
+    await page.getByLabel('Open settings').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: /Projects \(/i }).click();
+    await dialog.getByPlaceholder(/Project name/i).fill('Alpha Workspace');
+    await dialog.getByRole('button', { name: 'Create Project' }).click();
+    await page.getByLabel('Close settings').click();
+
+    await expect(page.getByLabel('Filter by project workspace')).toContainText('Alpha Workspace');
+  });
 });

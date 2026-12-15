@@ -112,11 +112,22 @@ function buildCannedResponse(
   }
 
   if (system?.includes('[AGENT_ROLE:researcher]')) {
+    if (lower.includes('[mock:react-tool]') && !lower.includes('tool_results')) {
+      return '[TOOL:calculator {"expression":"(12 + 8) * 3"}]';
+    }
+    const calcVerified = lower.includes('60') ? ' Verified calculation: 60.' : '';
     return JSON.stringify({
-      summary: `Research synthesis by ${config.displayName}: evaluated architecture, security boundaries, and failure modes.`,
+      summary: `Research synthesis by ${config.displayName}: evaluated architecture, security boundaries, and failure modes.${calcVerified}`,
       keyFindings: [
         'Use strict schema boundaries and bounded concurrency across parallel tasks.',
         'Isolate untrusted agent/tool output before passing downstream.',
+      ],
+      citations: [
+        {
+          title: 'Reference Architecture Specification',
+          url: 'https://example.com/architecture',
+          snippet: 'Recommended boundaries and streaming patterns.',
+        },
       ],
       openQuestions: [],
       confidence: 0.92,
@@ -180,6 +191,68 @@ function buildCannedResponse(
       '  </script>',
       '</body>',
       '</html>',
+      '```',
+    ].join('\n');
+  }
+
+  if (directive === 'multifile') {
+    return [
+      `Generated a starter TypeScript project with **${config.displayName}**:`,
+      '',
+      'File: `src/index.ts`',
+      '```ts',
+      'export function greet(name: string): string {',
+      '  return `Hello, ${name}!`;',
+      '}',
+      '```',
+      '',
+      'File: `src/index.html`',
+      '```html',
+      '<!doctype html><html><body><h1 id="mf-title">Multi-File App</h1><script>document.getElementById("mf-title").dataset.ready="1";</script></body></html>',
+      '```',
+    ].join('\n');
+  }
+
+  if (directive === 'jsx') {
+    return [
+      `Here is a live interactive React component from **${config.displayName}**:`,
+      '',
+      '```tsx',
+      "import React, { useState } from 'react';",
+      '',
+      'export default function CounterWidget() {',
+      '  const [count, setCount] = useState(0);',
+      '  return (',
+      '    <div style={{ padding: 24, fontFamily: "system-ui, sans-serif", textAlign: "center" }}>',
+      '      <h2 style={{ marginBottom: 12 }}>Interactive TSX Widget</h2>',
+      '      <p style={{ marginBottom: 16 }}>Count: <strong id="jsx-count">{count}</strong></p>',
+      '      <button',
+      '        id="jsx-inc"',
+      '        onClick={() => setCount((c) => c + 1)}',
+      '        style={{ background: "#c96442", color: "#fff", border: 0, borderRadius: 8, padding: "10px 18px", cursor: "pointer", fontWeight: 600 }}',
+      '      >',
+      '        Increment',
+      '      </button>',
+      '    </div>',
+      '  );',
+      '}',
+      '```',
+    ].join('\n');
+  }
+
+  if (directive === 'mermaid') {
+    return [
+      `Here is a Mermaid architecture diagram from **${config.displayName}**:`,
+      '',
+      '```mermaid',
+      'flowchart LR',
+      '  User[User Prompt] --> Router[Router 30B]',
+      '  Router -->|Complex| Planner[Planner 550B]',
+      '  Planner --> Worker1[Researcher]',
+      '  Planner --> Worker2[Coder]',
+      '  Worker1 --> Critic[Independent Critic]',
+      '  Worker2 --> Critic',
+      '  Critic --> Synth[Synthesizer]',
       '```',
     ].join('\n');
   }

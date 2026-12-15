@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0 — Deep Research, SSRF-Safe Tools, Canvas Studio, JSX/Mermaid Sandboxes & Workspaces
+- **Orchestration & Reasoning (`server/src/`)**:
+  - Added `deep-research` 7th orchestration mode (parallel sub-question `researcher` workers -> cross-model `critic` verification -> cited synthesis).
+  - Implemented allowlisted SSRF-hardened `web_search` and `fetch_url` tools (`assertSafePublicUrl` blocking loopback, RFC1918/CGNAT/link-local, metadata endpoints, embedded credentials, DNS rebinding, and unsafe redirects).
+  - Upgraded specialist ReAct execution loop (up to 2 `[TOOL:...]` rounds before final JSON validation) and added Anthropic `thinking_delta` + Gemini `thought: true` `reasoning` SSE extraction.
+- **Canvas, Multi-File ZIP, JSX/TSX & Mermaid (`web/src/components/ArtifactPanel.tsx`, `web/src/lib/`)**:
+  - Upgraded side panel into a tabbed Canvas workspace (`Preview`, `Code`, `Canvas` live editor with v1 reset + version counter, `Diff` unified LCS viewer, and `Canvas AI` quick/custom revision actions).
+  - Added local `sucrase`-compiled React 19 JSX/TSX preview inside `/artifact-sandbox.html` (`sandbox="allow-scripts"`, no `allow-same-origin`) powered by `/vendor/sandbox-react.js` (`scripts/build-sandbox-runtime.mjs`), strict `securityLevel: 'strict'` Mermaid SVG previews, and `fflate` multi-file `.zip` exports with path-traversal protection.
+  - Enhanced `AgentTimeline` with clickable citations, critic score badges, and 1-click deliverable bundle open buttons.
+- **Projects, Personas, Memory, Prompt Library & Composer**:
+  - Added Project Workspaces with pinned Knowledge Docs, customizable Personas (`Claude Balanced`, `Claude Code Architect`, `Deep Research Analyst`, `Strict Security Auditor`), toggleable Persistent Browser Memory, custom 2-model Compare pair & Budget overrides in Settings (`SettingsModal.tsx`), plus `/single`..`/debug`/`/compact`/`/export` Slash Commands, `@` Context Mentions, Prompt Library quick-picker, scanned-PDF vision rasterization fallback, Image Lightbox, Read Aloud TTS, and progressive Web Speech dictation.
+- **Tests & Docs**:
+  - Expanded Vitest coverage (`47` tests across `9` files incl. `canvasTools.test.ts`, SSRF checks, ReAct/Deep Research, and Anthropic/Gemini thinking tests) and Playwright E2E (`2` specs covering `15` full browser workflows).
+
 ## 1.1.2 — Interactive Artifact Sandbox, Auto-Title & Wall-Time Fixes
 - Served interactive HTML artifacts via `/artifact-sandbox.html` with a dedicated `default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'` CSP inside `<iframe sandbox="allow-scripts">` (without `allow-same-origin`), solving the production CSP block where inline scripts inside `srcdoc` inherited `script-src 'self'` from the main page.
 - Added an ephemeral in-memory `localStorage`/`sessionStorage` shim plus runtime error reporter + reload button to `ArtifactPanel` so HTML games/apps (e.g., 2048 high-score state) execute safely inside the null-origin sandbox.

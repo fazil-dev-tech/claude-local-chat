@@ -1,6 +1,15 @@
-import { DEFAULT_SETTINGS } from './constants';
+import { DEFAULT_SETTINGS, ROOT_PARENT_KEY } from './constants';
 import { sanitizeFilename } from './sanitize';
-import type { AppSettings, Conversation, StoredMessage } from '../types/chat';
+import { normalizeSettings } from './storage';
+import type {
+  AppSettings,
+  Conversation,
+  MemoryEntry,
+  PersonaPreset,
+  ProjectWorkspace,
+  PromptTemplate,
+  StoredMessage,
+} from '../types/chat';
 
 export interface ExportBundle {
   version: 1;
@@ -177,10 +186,13 @@ export function parseImportJson(rawText: string): {
         c.orchestrationMode === 'pipeline' ||
         c.orchestrationMode === 'parallel' ||
         c.orchestrationMode === 'debate' ||
-        c.orchestrationMode === 'writer-critic'
+        c.orchestrationMode === 'writer-critic' ||
+        c.orchestrationMode === 'deep-research'
           ? c.orchestrationMode
           : 'single',
       compareMode: Boolean(c.compareMode),
+      ...(typeof c.projectId === 'string' ? { projectId: c.projectId } : {}),
+      ...(typeof c.personaId === 'string' ? { personaId: c.personaId } : {}),
       draft: typeof c.draft === 'string' ? c.draft : '',
       selectedChildByParent,
       messages,
@@ -192,7 +204,7 @@ export function parseImportJson(rawText: string): {
   let settings: AppSettings | undefined;
   if (obj.settings && typeof obj.settings === 'object') {
     const s = obj.settings as Record<string, unknown>;
-    settings = {
+    const partial: Partial<AppSettings> = {
       systemPrompt:
         typeof s.systemPrompt === 'string' && s.systemPrompt.trim()
           ? s.systemPrompt
@@ -210,7 +222,140 @@ export function parseImportJson(rawText: string): {
           ? s.theme
           : DEFAULT_SETTINGS.theme,
     };
+
+    if (Array.isArray(s.projects)) {
+      partial.projects = s.projects.filter(
+        (p): p is ProjectWorkspace =>
+          Boolean(p && typeof p === 'object' && typeof (p as ProjectWorkspace).id === 'string'),
+      );
+    }
+    if (typeof s.activeProjectId === 'string' || s.activeProjectId === null) {
+      partial.activeProjectId = s.activeProjectId as string | null;
+    }
+    if (Array.isArray(s.personas)) {
+      partial.personas = s.personas.filter(
+        (p): p is PersonaPreset =>
+          Boolean(p && typeof p === 'object' && typeof (p as PersonaPreset).id === 'string'),
+      );
+    }
+    if (typeof s.activePersonaId === 'string') {
+      partial.activePersonaId = s.activePersonaId;
+    }
+    if (Array.isArray(s.memories)) {
+      partial.memories = s.memories.filter(
+        (m): m is MemoryEntry =>
+          Boolean(m && typeof m === 'object' && typeof (m as MemoryEntry).id === 'string'),
+      );
+    }
+    if (typeof s.memoryEnabled === 'boolean') {
+      partial.memoryEnabled = s.memoryEnabled;
+    }
+    if (Array.isArray(s.promptTemplates)) {
+      partial.promptTemplates = s.promptTemplates.filter(
+        (t): t is PromptTemplate =>
+          Boolean(t && typeof t === 'object' && typeof (t as PromptTemplate).id === 'string'),
+      );
+    }
+    if (Array.isArray(s.compareModelIds) && s.compareModelIds.length === 2) {
+      partial.compareModelIds = [String(s.compareModelIds[0]), String(s.compareModelIds[1])];
+    }
+    if (s.budgetOverrides && typeof s.budgetOverrides === 'object') {
+      const b = s.budgetOverrides as Record<string, unknown>;
+      partial.budgetOverrides = {
+        maxAgentCalls:
+          typeof b.maxAgentCalls === 'number'
+            ? Math.min(20, Math.max(1, Math.floor(b.maxAgentCalls)))
+            : DEFAULT_SETTINGS.budgetOverrides.maxAgentCalls,
+        maxTotalTokens:
+          typeof b.maxTotalTokens === 'number'
+            ? Math.min(1_000_000, Math.max(500, Math.floor(b.maxTotalTokens)))
+            : DEFAULT_SETTINGS.budgetOverrides.maxTotalTokens,
+        maxWallTimeMs:
+          typeof b.maxWallTimeMs === 'number'
+            ? Math.min(600_000, Math.max(2000, Math.floor(b.maxWallTimeMs)))
+            : DEFAULT_SETTINGS.budgetOverrides.maxWallTimeMs,
+        maxLoopIterations:
+          typeof b.maxLoopIterations === 'number'
+            ? Math.min(5, Math.max(1, Math.floor(b.maxLoopIterations)))
+            : DEFAULT_SETTINGS.budgetOverrides.maxLoopIterations,
+        maxConcurrency:
+          typeof b.maxConcurrency === 'number'
+            ? Math.min(8, Math.max(1, Math.floor(b.maxConcurrency)))
+            : DEFAULT_SETTINGS.budgetOverrides.maxConcurrency,
+      };
+    }
+
+    settings = normalizeSettings(partial);
   }
 
   return { conversations, settings };
+}
+
+export function buildConversationMarkdown(conversation: Conversation): string {
+  const lines: string[] = [
+    `# ${conversation.title}`,
+    '',
+    `- **Model:** ${conversation.selectedModelId}`,
+    `- **Mode:** ${conversation.orchestrationMode ?? 'single'}`,
+    `- **Exported:** ${new Date().toISOString()}`,
+    '',
+    '---',
+    '',
+  ];
+
+  // Walk active branch
+  const childrenByParent = new Map<string, StoredMessage[]>();
+  for (const msg of Object.values(conversation.messages)) {
+    const key = msg.parentId ?? ROOT_PARENT_KEY;
+    const list = childrenByParent.get(key) ?? [];
+    list.push(msg);
+    childrenByParent.set(key, list);
+  }
+  for (const list of childrenByParent.values()) {
+    list.sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  let parentKey: string = ROOT_PARENT_KEY;
+  const visited = new Set<string>();
+  while (!visited.has(parentKey)) {
+    visited.add(parentKey);
+    const siblings = childrenByParent.get(parentKey);
+    if (!siblings || siblings.length === 0) break;
+    const chosenId = conversation.selectedChildByParent[parentKey];
+    const msg = siblings.find((s) => s.id === chosenId) ?? siblings[siblings.length - 1];
+    if (!msg) break;
+
+    const header =
+      msg.role === 'user'
+        ? '## User'
+        : `## Assistant (${msg.modelDisplayName ?? msg.modelId ?? 'Model'})`;
+    lines.push(header, '');
+    if (msg.reasoningText?.trim()) {
+      lines.push('<details>', '<summary>Thinking Process</summary>', '', msg.reasoningText.trim(), '', '</details>', '');
+    }
+    if (msg.attachments && msg.attachments.length > 0) {
+      lines.push(
+        `*Attachments:* ${msg.attachments.map((a) => `${a.name} (${a.kind})`).join(', ')}`,
+        '',
+      );
+    }
+    lines.push(msg.text || '*[Empty response]*', '');
+    parentKey = msg.id;
+  }
+
+  return lines.join('\n');
+}
+
+export function triggerMarkdownDownload(conversation: Conversation): void {
+  const md = buildConversationMarkdown(conversation);
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const slug = sanitizeFilename(conversation.title).replace(/\s+/g, '-').toLowerCase() || 'chat';
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${slug.slice(0, 48)}.md`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
