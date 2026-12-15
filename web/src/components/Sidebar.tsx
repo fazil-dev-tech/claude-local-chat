@@ -332,7 +332,7 @@ export function Sidebar({
           )}
         </nav>
 
-        {/* Footer: Theme + Settings */}
+        {/* Footer: Theme + Settings + Developer Credit */}
         <div className="border-t border-[var(--border-subtle)] p-2.5">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -355,6 +355,16 @@ export function Sidebar({
               <span className="capitalize">{settings.theme}</span>
             </button>
           </div>
+
+          <div className="mt-2 rounded-xl border border-[var(--accent)]/40 bg-gradient-to-r from-[var(--accent-soft)] via-[var(--accent)]/15 to-[var(--accent-soft)] px-3 py-2 text-center shadow-xs">
+            <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
+              Developer
+            </div>
+            <div className="mt-0.5 text-xs font-extrabold tracking-wide text-[var(--text-primary)]">
+              MOHAMED FAZIL PASHA
+            </div>
+          </div>
+
           <div className="mt-1.5 px-2.5 text-[10px] text-[var(--text-muted)]">
             Localhost only · Storage: {getStorageBackendName()}
           </div>
