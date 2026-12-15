@@ -1,5 +1,7 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type ThinkingDepth = 'fast' | 'balanced' | 'deep';
+
 export type OrchestrationMode =
   | 'single'
   | 'auto'
@@ -212,6 +214,7 @@ export interface Conversation {
   pinned: boolean;
   selectedModelId: string;
   orchestrationMode?: OrchestrationMode;
+  thinkingDepth?: ThinkingDepth;
   compareMode: boolean;
   projectId?: string;
   personaId?: string;

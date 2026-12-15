@@ -20,6 +20,57 @@ export function extractJsonCandidate(raw: string): string {
   return trimmed;
 }
 
+/**
+ * Repairs unescaped literal newlines, carriage returns, and tabs inside JSON string literals
+ * plus trailing commas before } or ] without touching valid JSON.
+ */
+export function repairJsonStringControlChars(input: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        out += ch;
+        inString = false;
+        continue;
+      }
+      if (ch === '\n') {
+        out += '\\n';
+        continue;
+      }
+      if (ch === '\r') {
+        out += '\\r';
+        continue;
+      }
+      if (ch === '\t') {
+        out += '\\t';
+        continue;
+      }
+      out += ch;
+    } else {
+      if (ch === '"') {
+        inString = true;
+      }
+      out += ch;
+    }
+  }
+
+  return out.replace(/,\s*([}\]])/g, '$1');
+}
+
 export function validateAgainstSchema<T>(
   rawText: string,
   schema: z.ZodType<T>,
@@ -28,11 +79,15 @@ export function validateAgainstSchema<T>(
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(candidate);
-  } catch (err) {
-    return {
-      ok: false,
-      errorSummary: `Invalid JSON syntax: ${err instanceof Error ? err.message : 'parse failed'}`,
-    };
+  } catch (firstErr) {
+    try {
+      parsedJson = JSON.parse(repairJsonStringControlChars(candidate));
+    } catch {
+      return {
+        ok: false,
+        errorSummary: `Invalid JSON syntax: ${firstErr instanceof Error ? firstErr.message : 'parse failed'}`,
+      };
+    }
   }
 
   const result = schema.safeParse(parsedJson);

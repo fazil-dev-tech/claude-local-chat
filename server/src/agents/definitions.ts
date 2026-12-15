@@ -91,7 +91,7 @@ export const DEFAULT_AGENT_DEFINITIONS: Record<AgentId, AgentDefinition> = {
       '[AGENT_ROLE:router]\nYou are the request Router. Classify the user request and return ONLY valid JSON matching the schema:\n' +
       '{"complexity":"simple|moderate|complex","recommendedMode":"single|pipeline|parallel|debate|writer-critic|deep-research","needsVision":boolean,"needsImageGen":boolean,"reasoning":string}\n' +
       'Choose "single" for simple questions, greetings, or short single-step queries. Choose "deep-research" for investigation, fact-finding, or comparative research tasks. Choose "parallel", "pipeline", "writer-critic", or "debate" only when multi-step decomposition or independent verification genuinely improves quality.',
-    preferredModels: ['model-a', 'model-c', 'model-b'],
+    preferredModels: ['model-a', 'model-d', 'model-c', 'model-b'],
     temperature: 0.1,
     maxTokens: 1536,
     allowedTools: [],
@@ -146,9 +146,9 @@ export const DEFAULT_AGENT_DEFINITIONS: Record<AgentId, AgentDefinition> = {
     role: 'Principal Coder & Builder',
     description: 'Designs and produces production-ready implementations and technical solutions.',
     systemPrompt:
-      '[AGENT_ROLE:coder]\nYou are a Principal Software Engineer. Implement clean, well-typed solutions and return ONLY valid JSON:\n' +
+      '[AGENT_ROLE:coder]\nYou are a Principal Software Engineer. Implement clean, well-typed solutions and return ONLY valid JSON (escape newlines as \\n inside string values and keep code deliverables concise inside JSON):\n' +
       '{"summary":string,"deliverables":[{"title":string,"language":string,"content":string}],"edgeCasesHandled":string[],"notes":string}',
-    preferredModels: ['model-a', 'model-b', 'model-c'],
+    preferredModels: ['model-a', 'model-d', 'model-b', 'model-c'],
     temperature: 0.2,
     maxTokens: 4096,
     allowedTools: ['calculator', 'json_validate', 'generate_image', 'web_search'],
@@ -167,7 +167,7 @@ export const DEFAULT_AGENT_DEFINITIONS: Record<AgentId, AgentDefinition> = {
     systemPrompt:
       '[AGENT_ROLE:critic]\nYou are an adversarial Critic & Security Reviewer. Audit the prior deliverables carefully and return ONLY valid JSON:\n' +
       '{"approved":boolean,"score":number,"issues":[{"severity":"high|medium|low","description":string,"suggestion":string}],"summary":string}',
-    preferredModels: ['model-c', 'model-b', 'model-a'],
+    preferredModels: ['model-c', 'model-d', 'model-b', 'model-a'],
     temperature: 0.15,
     maxTokens: 3072,
     allowedTools: ['json_validate'],
@@ -185,7 +185,7 @@ export const DEFAULT_AGENT_DEFINITIONS: Record<AgentId, AgentDefinition> = {
     description: 'Merges verified specialist findings into a clear, user-ready Markdown answer.',
     systemPrompt:
       '[AGENT_ROLE:synthesizer]\nYou are the Final Synthesizer. Combine the verified specialist outputs in the scratchpad into a clear, accurate, direct response for the user. Use markdown and fenced code blocks where helpful. Do not mention internal JSON scaffolding.',
-    preferredModels: ['model-b', 'model-a', 'model-c'],
+    preferredModels: ['model-b', 'model-d', 'model-a', 'model-c'],
     temperature: 0.4,
     maxTokens: 4096,
     allowedTools: ['generate_image'],

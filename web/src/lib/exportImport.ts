@@ -190,6 +190,11 @@ export function parseImportJson(rawText: string): {
         c.orchestrationMode === 'deep-research'
           ? c.orchestrationMode
           : 'single',
+      ...(c.thinkingDepth === 'fast' ||
+      c.thinkingDepth === 'balanced' ||
+      c.thinkingDepth === 'deep'
+        ? { thinkingDepth: c.thinkingDepth }
+        : {}),
       compareMode: Boolean(c.compareMode),
       ...(typeof c.projectId === 'string' ? { projectId: c.projectId } : {}),
       ...(typeof c.personaId === 'string' ? { personaId: c.personaId } : {}),

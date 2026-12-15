@@ -9,6 +9,8 @@ export type ErrorCode =
   | 'BAD_REQUEST'
   | 'UNKNOWN';
 
+export type ThinkingDepth = 'fast' | 'balanced' | 'deep';
+
 export type ContentPart =
   | { type: 'text'; text: string }
   | { type: 'image'; mimeType: string; dataBase64: string };
@@ -36,6 +38,8 @@ export interface ProviderStreamRequest {
   apiKeyOverride?: string;
   /** Disable vendor reasoning tokens when structured JSON output is expected */
   disableThinking?: boolean;
+  /** Reasoning effort depth: fast (no thinking), balanced (low effort), deep (full budget) */
+  depth?: ThinkingDepth;
 }
 
 export interface ProviderAdapter {

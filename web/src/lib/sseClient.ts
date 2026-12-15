@@ -6,6 +6,7 @@ import type {
   OrchestrationMode,
   PublicAgentInfo,
   PublicModelInfo,
+  ThinkingDepth,
 } from '../types/chat';
 
 export interface ApiContentPart {
@@ -26,6 +27,7 @@ export interface ApiChatMessage {
 export interface ChatStreamRequest {
   modelId: string;
   mode?: OrchestrationMode;
+  depth?: ThinkingDepth;
   budget?: Partial<BudgetOverrideSettings>;
   messages: ApiChatMessage[];
   system?: string;

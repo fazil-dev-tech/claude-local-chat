@@ -5,7 +5,7 @@ import { fitMessagesToContextBudget, executeChatPipeline, type PipelineSseEvent 
 import { cleanText, normalizeMessages } from '../core/normalize.js';
 import { log, redactSecrets } from '../logger.js';
 import type { RegisteredModel, ProviderRegistry } from '../providers/index.js';
-import type { ChatMessage, ErrorCode } from '../providers/types.js';
+import type { ChatMessage, ErrorCode, ThinkingDepth } from '../providers/types.js';
 import { KillSwitchManager, RunBudgetTracker } from './budget.js';
 import {
   buildCompactConversationSummary,
@@ -82,6 +82,7 @@ export interface OrchestratorDependencies {
 
 export interface OrchestrateRequest {
   mode: OrchestrationMode;
+  depth?: ThinkingDepth;
   modelId: string;
   messages: ValidatedChatRequest['messages'];
   system?: string;
@@ -151,6 +152,7 @@ async function runSingleAgentCall(options: {
   timeoutMs: number;
   keyRegistry: KeyHealthRegistry;
   disableThinking?: boolean;
+  depth?: ThinkingDepth;
   onDelta?: (chunk: string) => void;
   onReasoning?: (chunk: string) => void;
 }): Promise<ModelCallOutcome> {
@@ -207,6 +209,7 @@ async function runSingleAgentCall(options: {
       signal: controller.signal,
       apiKeyOverride: options.apiKeySecret || undefined,
       disableThinking: options.disableThinking,
+      depth: options.depth,
     })) {
       if (options.signal.aborted) {
         return {
@@ -363,11 +366,14 @@ export async function* orchestrateChatRun(
     return;
   }
 
+  const reqDepth: ThinkingDepth = req.depth ?? 'balanced';
+
   // Single mode bypasses orchestration completely
   if (req.mode === 'single') {
     yield* executeChatPipeline(
       {
         modelId: req.modelId,
+        depth: reqDepth,
         messages: req.messages,
         system: req.system,
         temperature: req.temperature,
@@ -393,6 +399,13 @@ export async function* orchestrateChatRun(
   }
   deps.killSwitch.registerRun(runId, runController);
 
+  const requestedWallMs = Math.min(
+    600_000,
+    Math.max(2000, req.budgetOverride?.maxWallTimeMs ?? deps.config.agentDefaults.maxWallTimeMs),
+  );
+  // Keep Vercel serverless execution well under its 60s hard socket limit
+  const effectiveWallMs = deps.config.isVercel ? Math.min(requestedWallMs, 42_000) : requestedWallMs;
+
   const budgetCfg: RunBudgetConfig = {
     maxAgentCalls: Math.min(
       20,
@@ -402,13 +415,17 @@ export async function* orchestrateChatRun(
       1_000_000,
       Math.max(500, req.budgetOverride?.maxTotalTokens ?? deps.config.agentDefaults.maxTotalTokens),
     ),
-    maxWallTimeMs: Math.min(
-      600_000,
-      Math.max(2000, req.budgetOverride?.maxWallTimeMs ?? deps.config.agentDefaults.maxWallTimeMs),
-    ),
+    maxWallTimeMs: effectiveWallMs,
     maxLoopIterations: Math.min(
       5,
-      Math.max(1, req.budgetOverride?.maxLoopIterations ?? deps.config.agentDefaults.maxLoopIterations),
+      Math.max(
+        1,
+        reqDepth === 'fast'
+          ? 1
+          : reqDepth === 'balanced'
+            ? Math.min(2, req.budgetOverride?.maxLoopIterations ?? deps.config.agentDefaults.maxLoopIterations)
+            : (req.budgetOverride?.maxLoopIterations ?? deps.config.agentDefaults.maxLoopIterations),
+      ),
     ),
     maxConcurrency: Math.min(
       8,
@@ -561,6 +578,21 @@ export async function* orchestrateChatRun(
       const sysPrompt = `${baseSysPrompt}${toolGuide}`;
 
       const turnMessages: ChatMessage[] = [{ role: 'user', content: userContent }];
+      const baseAgentMax =
+        options.streamToFinal && req.maxTokens !== undefined
+          ? Math.min(req.maxTokens, agent.maxTokens)
+          : agent.id === 'router'
+            ? 256
+            : options.agentId === 'planner'
+              ? reqDepth === 'deep'
+                ? 1400
+                : 512
+              : reqDepth === 'fast'
+                ? Math.min(agent.maxTokens, 900)
+                : reqDepth === 'balanced'
+                  ? Math.min(agent.maxTokens, 1600)
+                  : agent.maxTokens;
+
       const callTimeout = Math.min(agent.timeoutMs, Math.max(2000, budget.getRemainingWallTimeMs()));
       let callOutcome = await runSingleAgentCall({
         agent,
@@ -571,11 +603,12 @@ export async function* orchestrateChatRun(
         systemPrompt: sysPrompt,
         messages: turnMessages,
         temperature: options.streamToFinal && req.temperature !== undefined ? req.temperature : agent.temperature,
-        maxTokens: options.streamToFinal && req.maxTokens !== undefined ? Math.min(req.maxTokens, agent.maxTokens) : agent.maxTokens,
+        maxTokens: baseAgentMax,
         signal: runController.signal,
         timeoutMs: callTimeout,
         keyRegistry: deps.keyRegistry,
         disableThinking: !options.streamToFinal && agent.id !== 'synthesizer',
+        depth: options.streamToFinal ? reqDepth : 'fast',
         onDelta: (chunk) => {
           if (options.streamToFinal) {
             channel.push({ type: 'delta', text: chunk });
@@ -894,6 +927,40 @@ export async function* orchestrateChatRun(
       let routerNeedsImageGen = false;
 
       if (req.mode === 'auto') {
+        const trimmedGoal = userGoal.trim();
+        const isTrivialDirectPrompt =
+          !deps.config.mockMode &&
+          !trimmedGoal.includes('[mock:') &&
+          !containsImages &&
+          reqDepth !== 'deep' &&
+          trimmedGoal.length <= 140 &&
+          !/\b(architect|build|create app|full[- ]?stack|deep research|investigate|compare|debate|review|audit|plan|design|diagram|step-by-step|refactor|benchmark|optimize|multi-file|implement)\b/i.test(
+            trimmedGoal,
+          );
+
+        if (isTrivialDirectPrompt) {
+          for await (const ev of executeChatPipeline(
+            {
+              modelId: req.modelId,
+              depth: reqDepth,
+              messages: req.messages,
+              system: req.system,
+              temperature: req.temperature,
+              maxTokens: req.maxTokens,
+            },
+            {
+              getModel: (id) => deps.registry.get(id),
+              findVisionFallback: (id) => deps.registry.findVisionCapableAlternative(id),
+              autoDescribeImagesFallback: deps.config.autoDescribeImagesFallback,
+            },
+            runController.signal,
+            req.requestId,
+          )) {
+            channel.push(ev);
+          }
+          return;
+        }
+
         channel.push({
           type: 'plan',
           runId,
@@ -927,6 +994,7 @@ export async function* orchestrateChatRun(
           for await (const ev of executeChatPipeline(
             {
               modelId: singleModelId,
+              depth: reqDepth,
               messages: req.messages,
               system: req.system,
               temperature: req.temperature,
@@ -1074,103 +1142,146 @@ export async function* orchestrateChatRun(
           },
         );
       } else if (effectiveMode === 'parallel') {
-        channel.push({
-          type: 'plan',
-          runId,
-          mode: 'parallel',
-          nodes: [
-            { id: 'plan_1', title: 'Decompose into parallel DAG', agentId: 'planner', dependsOn: [] },
-          ],
-        });
-
-        const planRes = await executeSpecialistNode({
-          nodeId: 'plan_1',
-          agentId: 'planner',
-          instructions: 'Break the user request into 2-4 acyclic DAG subtasks for researcher/coder/critic.',
-          includeUserImages: containsImages,
-        });
-
-        if (runController.signal.aborted) {
-          channel.push({ type: 'done', finishReason: 'aborted' });
-          return;
-        }
-
-        let workerNodes: DagNodeSpec[] = [];
-        const planned = planRes.structured as { tasks?: DagNodeSpec[] } | undefined;
-        if (planRes.ok && planned?.tasks?.length) {
-          try {
-            workerNodes = validateAndSortDag(planned.tasks);
-          } catch (dagErr) {
-            scratchpad.warnings.push(
-              `Planner produced invalid DAG (${dagErr instanceof Error ? dagErr.message : 'cycle'}); using default parallel plan.`,
-            );
-          }
-        }
-
-        if (workerNodes.length === 0) {
-          workerNodes = [
+        if (reqDepth === 'fast' && !deps.config.mockMode) {
+          const fastNodes: DagNodeSpec[] = [
             {
               id: 'research_1',
-              title: 'Parallel Analysis',
+              title: 'Parallel Research & Edge Cases',
               agentId: 'researcher',
-              instructions: 'Analyze constraints, architecture, and risks.',
+              instructions: 'Analyze constraints, architecture, and risks concisely.',
               dependsOn: [],
             },
             {
               id: 'code_1',
               title: 'Parallel Implementation',
               agentId: 'coder',
-              instructions: 'Produce concrete implementation and code examples.',
+              instructions: 'Produce concise implementation and practical technical steps.',
               dependsOn: [],
             },
-            {
-              id: 'critic_1',
-              title: 'Independent Audit',
-              agentId: 'critic',
-              instructions: 'Review analysis and code independently.',
-              dependsOn: ['research_1', 'code_1'],
-            },
           ];
-        }
-
-        channel.push({
-          type: 'plan',
-          runId,
-          mode: 'parallel',
-          nodes: [
-            ...workerNodes,
+          channel.push({
+            type: 'plan',
+            runId,
+            mode: 'parallel',
+            nodes: [
+              ...fastNodes,
+              { id: 'synth_1', title: 'Fast Synthesis', agentId: 'synthesizer', dependsOn: ['research_1', 'code_1'] },
+            ],
+          });
+          await executeDag(
+            fastNodes,
+            async (node) =>
+              executeSpecialistNode({
+                nodeId: node.id,
+                agentId: node.agentId,
+                instructions: node.instructions,
+                includeUserImages: node.agentId === 'researcher',
+              }),
             {
-              id: 'synth_1',
-              title: 'Synthesize Final Answer',
-              agentId: 'synthesizer',
-              dependsOn: workerNodes.map((w) => w.id),
+              maxConcurrency: budgetCfg.maxConcurrency,
+              signal: runController.signal,
+              shouldStop: () => !budget.checkBeforeCall().ok,
             },
-          ],
-        });
+          );
+        } else {
+          channel.push({
+            type: 'plan',
+            runId,
+            mode: 'parallel',
+            nodes: [
+              { id: 'plan_1', title: 'Decompose into parallel DAG', agentId: 'planner', dependsOn: [] },
+            ],
+          });
 
-        let firstAuthorModel: string | undefined;
-        await executeDag(
-          workerNodes,
-          async (node) => {
-            const res = await executeSpecialistNode({
-              nodeId: node.id,
-              agentId: node.agentId,
-              instructions: node.instructions,
-              includeUserImages: node.agentId === 'researcher',
-              excludeModelIds:
-                node.agentId === 'critic' && firstAuthorModel ? [firstAuthorModel] : [],
-            });
-            if (node.agentId === 'coder' && !firstAuthorModel) {
-              firstAuthorModel = res.modelUsed;
+          const planRes = await executeSpecialistNode({
+            nodeId: 'plan_1',
+            agentId: 'planner',
+            instructions: 'Break the user request into 2-4 acyclic DAG subtasks for researcher/coder/critic.',
+            includeUserImages: containsImages,
+          });
+
+          if (runController.signal.aborted) {
+            channel.push({ type: 'done', finishReason: 'aborted' });
+            return;
+          }
+
+          let workerNodes: DagNodeSpec[] = [];
+          const planned = planRes.structured as { tasks?: DagNodeSpec[] } | undefined;
+          if (planRes.ok && planned?.tasks?.length) {
+            try {
+              workerNodes = validateAndSortDag(planned.tasks);
+            } catch (dagErr) {
+              scratchpad.warnings.push(
+                `Planner produced invalid DAG (${dagErr instanceof Error ? dagErr.message : 'cycle'}); using default parallel plan.`,
+              );
             }
-            return res;
-          },
-          {
-            maxConcurrency: budgetCfg.maxConcurrency,
-            signal: runController.signal,
-            shouldStop: () => !budget.checkBeforeCall().ok,
-          },
-        );
+          }
+
+          if (workerNodes.length === 0) {
+            workerNodes = [
+              {
+                id: 'research_1',
+                title: 'Parallel Analysis',
+                agentId: 'researcher',
+                instructions: 'Analyze constraints, architecture, and risks.',
+                dependsOn: [],
+              },
+              {
+                id: 'code_1',
+                title: 'Parallel Implementation',
+                agentId: 'coder',
+                instructions: 'Produce concrete implementation and code examples.',
+                dependsOn: [],
+              },
+              {
+                id: 'critic_1',
+                title: 'Independent Audit',
+                agentId: 'critic',
+                instructions: 'Review analysis and code independently.',
+                dependsOn: ['research_1', 'code_1'],
+              },
+            ];
+          }
+
+          channel.push({
+            type: 'plan',
+            runId,
+            mode: 'parallel',
+            nodes: [
+              ...workerNodes,
+              {
+                id: 'synth_1',
+                title: 'Synthesize Final Answer',
+                agentId: 'synthesizer',
+                dependsOn: workerNodes.map((w) => w.id),
+              },
+            ],
+          });
+
+          let firstAuthorModel: string | undefined;
+          await executeDag(
+            workerNodes,
+            async (node) => {
+              const res = await executeSpecialistNode({
+                nodeId: node.id,
+                agentId: node.agentId,
+                instructions: node.instructions,
+                includeUserImages: node.agentId === 'researcher',
+                excludeModelIds:
+                  node.agentId === 'critic' && firstAuthorModel ? [firstAuthorModel] : [],
+              });
+              if (node.agentId === 'coder' && !firstAuthorModel) {
+                firstAuthorModel = res.modelUsed;
+              }
+              return res;
+            },
+            {
+              maxConcurrency: budgetCfg.maxConcurrency,
+              signal: runController.signal,
+              shouldStop: () => !budget.checkBeforeCall().ok,
+            },
+          );
+        }
       } else if (effectiveMode === 'debate') {
         const enabledModels = deps.registry
           .listAll()

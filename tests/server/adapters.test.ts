@@ -362,4 +362,62 @@ describe('provider adapters and registry', () => {
     expect(gemEvents).toContainEqual({ type: 'delta', text: 'Visible answer' });
     expect(gemEvents[gemEvents.length - 1]).toEqual({ type: 'done', finishReason: 'stop' });
   });
+
+  it('enforces depth modes cleanly on NIM OpenAI endpoints without leaking vendor fields to vanilla OpenAI', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() =>
+        Promise.resolve(
+          sseResponse([
+            'data: {"model":"nim","choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n',
+            'data: [DONE]\n\n',
+          ]),
+        ),
+      );
+
+    const nimModel = createModelAAdapter(
+      {
+        ...baseOpenAiConfig,
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
+        extraBody: { top_p: 0.95, chat_template_kwargs: { enable_thinking: true }, reasoning_budget: 16384 },
+      },
+      { mockMode: false, timeoutMs: 5000 },
+    );
+
+    for await (const _ of nimModel.stream({
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }],
+      signal: new AbortController().signal,
+      depth: 'fast',
+    })) {
+      void _;
+    }
+    const fastBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body ?? '{}')) as Record<string, unknown>;
+    expect(fastBody.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(fastBody.reasoning_budget).toBeUndefined();
+
+    for await (const _ of nimModel.stream({
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }],
+      signal: new AbortController().signal,
+      depth: 'balanced',
+      maxTokens: 4096,
+    })) {
+      void _;
+    }
+    const balancedBody = JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body ?? '{}')) as Record<string, unknown>;
+    expect(balancedBody.chat_template_kwargs).toEqual({ enable_thinking: true });
+    expect(balancedBody.low_effort).toBe(true);
+    expect(balancedBody.reasoning_budget).toBe(1024);
+
+    for await (const _ of nimModel.stream({
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }],
+      signal: new AbortController().signal,
+      depth: 'deep',
+      maxTokens: 16384,
+    })) {
+      void _;
+    }
+    const deepBody = JSON.parse(String(fetchSpy.mock.calls[2]?.[1]?.body ?? '{}')) as Record<string, unknown>;
+    expect(deepBody.low_effort).toBeUndefined();
+    expect(deepBody.reasoning_budget).toBe(10649);
+  });
 });

@@ -62,10 +62,10 @@ See [/docs/ANALYSIS.md](docs/ANALYSIS.md), [/docs/ARCHITECTURE.md](docs/ARCHITEC
 
 All model slots and keys are configured cleanly in `.env` (see `.env.example`):
 
-- **`model-a` (Fast Router & Coder)**: `nvidia/nemotron-3.5-lightning-30b-a3b` (`openai` format, `131k` context, `reasoning_content` enabled)
-- **`model-b` (550B Planner & Synthesizer)**: `nvidia/nemotron-3-ultra-550b-a55b` (`openai` format, `131k` context, `reasoning_content` enabled)
-- **`model-c` (Vision Analyst & Independent Critic)**: `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (`openai` format, **Vision enabled**, `131k` context)
-- **`model-d` (Spatial & Physical World)**: `nvidia/cosmos3-nano` (`custom` format, `32k` context)
+- **`model-a` (`Fast Chat & Code (Lightning 30B)`)**: `nvidia/nemotron-3.5-lightning-30b-a3b` (`openai` format, `131k` context, fastest chat/routing/coding)
+- **`model-b` (`Deep Architect (Ultra 550B)`)**: `nvidia/nemotron-3-ultra-550b-a55b` (`openai` format, `131k` context, deep system design & final synthesis)
+- **`model-c` (`Vision & Review (Nano Omni 30B)`)**: `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (`openai` format, **Vision enabled**, `131k` context, images/scanned PDFs & critique)
+- **`model-d` (`Heavy Coding & Vision (Super VL 120B)`)**: `nvidia/nemotron-3.5-super-vl-120b-a12b` (`openai` format, **Vision enabled**, `131k` context, 120B multimodal coding & reasoning)
 - **`flux-klein` & `flux-dev` (Image Generation Tool Pool)**: `black-forest-labs/flux-3-image-klein` & `flux.1-dev` invoked exclusively via the allowlisted `generate_image` tool with automatic failover.
 
 Any slot can also be pointed at **OpenAI**, **Anthropic**, **Gemini**, **Ollama/vLLM**, or a custom endpoint in `server/src/providers/custom.ts` by setting `MODEL_*_FORMAT` (`openai | anthropic | gemini | custom`).
@@ -132,7 +132,7 @@ npm run verify         # Single CI check: lint + typecheck + test + build
 Keyboard & composer shortcuts:
 - `Ctrl/Cmd + K` — Focus conversation search
 - `Ctrl/Cmd + Shift + O` — Start a new chat
-- `/` — Open Slash Command Palette (`/research`, `/pipeline`, `/parallel`, `/debate`, `/critic`, `/compare`, `/compact`, `/export`, `/plan`, `/build`, `/review`, `/debug`)
+- `/` — Open Slash Command Palette (`/fast`, `/balanced`, `/deep`, `/single`, `/auto`, `/research`, `/pipeline`, `/parallel`, `/debate`, `/critic`, `/compare`, `/compact`, `/export`, `/plan`, `/build`, `/review`, `/debug`)
 - `@` — Insert Context Mentions (`@web`, `@canvas`, `@multifile`, `@doc:...`)
 - `Enter` / `Shift + Enter` — Send message / Insert newline
 - `Esc` — Stop streaming (or close modal/artifact preview)

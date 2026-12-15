@@ -26,6 +26,9 @@ export interface AppInstance {
 
 export function createApp(config: AppConfig): AppInstance {
   const app = express();
+  if (config.isVercel) {
+    app.set('trust proxy', 1);
+  }
   const registry = new ProviderRegistry(config);
   const keyRegistry = new KeyHealthRegistry(config);
   const killSwitch = new KillSwitchManager();

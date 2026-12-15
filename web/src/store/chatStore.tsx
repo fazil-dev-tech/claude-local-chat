@@ -47,6 +47,7 @@ import type {
   PublicAgentInfo,
   PublicModelInfo,
   StoredMessage,
+  ThinkingDepth,
   ToastMessage,
 } from '../types/chat';
 
@@ -216,6 +217,7 @@ interface ChatContextValue {
   deleteConversation: (id: string) => void;
   setConversationModel: (id: string, modelId: string) => void;
   setConversationMode: (id: string, mode: OrchestrationMode) => void;
+  setConversationDepth: (id: string, depth: ThinkingDepth) => void;
   setConversationProject: (id: string, projectId?: string) => void;
   setConversationPersona: (id: string, personaId?: string) => void;
   toggleCompareMode: (id: string) => void;
@@ -230,6 +232,8 @@ interface ChatContextValue {
   setPreferredModelId: (modelId: string) => void;
   preferredMode: OrchestrationMode;
   setPreferredMode: (mode: OrchestrationMode) => void;
+  preferredDepth: ThinkingDepth;
+  setPreferredDepth: (depth: ThinkingDepth) => void;
   preferredCompareMode: boolean;
   togglePreferredCompareMode: () => void;
   sendMessage: (text: string, attachments?: MessageAttachment[]) => Promise<void>;
@@ -286,6 +290,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [preferredModelId, setPreferredModelId] = useState<string>('model-a');
   const [preferredMode, setPreferredMode] = useState<OrchestrationMode>('single');
+  const [preferredDepth, setPreferredDepth] = useState<ThinkingDepth>('balanced');
   const [preferredCompareMode, setPreferredCompareMode] = useState<boolean>(false);
   const [settings, setSettings] = useState<Required<AppSettings>>(DEFAULT_SETTINGS);
   const [unassignedDraft, setUnassignedDraft] = useState<string>('');
@@ -300,6 +305,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const settingsRef = useRef<Required<AppSettings>>(settings);
   const activeIdRef = useRef<string | null>(activeConversationId);
   const modelsRef = useRef<PublicModelInfo[]>([]);
+  const preferredDepthRef = useRef<ThinkingDepth>(preferredDepth);
+
+  useEffect(() => {
+    preferredDepthRef.current = preferredDepth;
+  }, [preferredDepth]);
 
   useEffect(() => {
     conversationsRef.current = conversations;
@@ -666,6 +676,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [mutateConversation],
   );
 
+  const setConversationDepth = useCallback(
+    (id: string, depth: ThinkingDepth) => {
+      mutateConversation(id, (c) => ({ ...c, thinkingDepth: depth }));
+    },
+    [mutateConversation],
+  );
+
   const setConversationProject = useCallback(
     (id: string, projectId?: string) => {
       mutateConversation(id, (c) => ({ ...c, projectId: projectId || undefined }));
@@ -942,6 +959,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         {
           modelId: model.id,
           mode,
+          depth: startingConv?.thinkingDepth ?? preferredDepthRef.current,
           budget: settingsRef.current.budgetOverrides,
           messages: apiMessages,
           system: composeEffectiveSystemPrompt(settingsRef.current, startingConv ?? null),
@@ -1170,6 +1188,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         if (!conv) {
           conv = {
             ...createEmptyConversation(defaultModelId, preferredMode),
+            thinkingDepth: preferredDepthRef.current,
             compareMode: preferredCompareMode,
             ...(settingsRef.current.activeProjectId
               ? { projectId: settingsRef.current.activeProjectId }
@@ -1835,6 +1854,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     deleteConversation,
     setConversationModel,
     setConversationMode,
+    setConversationDepth,
     setConversationProject,
     setConversationPersona,
     toggleCompareMode,
@@ -1845,6 +1865,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     setPreferredModelId,
     preferredMode,
     setPreferredMode,
+    preferredDepth,
+    setPreferredDepth,
     preferredCompareMode,
     togglePreferredCompareMode,
     sendMessage,

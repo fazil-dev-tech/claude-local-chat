@@ -16,19 +16,23 @@ import { MAX_TEXT_CHARS } from '../lib/constants';
 import { sanitizeFilename } from '../lib/sanitize';
 import { estimateBranchTokens } from '../lib/tokens';
 import { useChatStore } from '../store/chatStore';
-import type { OrchestrationMode } from '../types/chat';
+import type { OrchestrationMode, ThinkingDepth } from '../types/chat';
 
 interface SlashCommandItem {
   command: string;
   label: string;
   description: string;
-  action: 'mode' | 'new' | 'compare' | 'compact' | 'export' | 'template';
+  action: 'mode' | 'depth' | 'new' | 'compare' | 'compact' | 'export' | 'template';
   mode?: OrchestrationMode;
+  depth?: ThinkingDepth;
   templateText?: string;
 }
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
-  { command: '/single', label: 'Mode: Single Model', description: 'Direct fast stream from selected model', action: 'mode', mode: 'single' },
+  { command: '/fast', label: 'Depth: Fast (Instant)', description: 'Skip hidden thinking for ~0.8-2s replies', action: 'depth', depth: 'fast' },
+  { command: '/balanced', label: 'Depth: Balanced (Default)', description: 'Low-effort thinking + crisp speed', action: 'depth', depth: 'balanced' },
+  { command: '/deep', label: 'Depth: Full Depth (16k)', description: 'Max reasoning budget + full multi-agent depth', action: 'depth', depth: 'deep' },
+  { command: '/single', label: 'Mode: Quick Chat (Single)', description: 'Direct fast stream from selected model', action: 'mode', mode: 'single' },
   { command: '/auto', label: 'Mode: Auto Router', description: 'Automatically route simple vs multi-agent tasks', action: 'mode', mode: 'auto' },
   { command: '/research', label: 'Mode: Deep Research', description: 'Web search + multi-source synthesis & citations', action: 'mode', mode: 'deep-research' },
   { command: '/pipeline', label: 'Mode: Pipeline', description: 'Researcher -> Coder -> Critic -> Synthesizer', action: 'mode', mode: 'pipeline' },
@@ -100,12 +104,15 @@ export function Composer() {
     isActiveStreaming,
     preferredModelId,
     preferredMode,
+    preferredDepth,
     killSwitch,
     draftAttachments,
     setDraftAttachments,
     updateDraft,
     setConversationMode,
     setPreferredMode,
+    setConversationDepth,
+    setPreferredDepth,
     toggleCompareMode,
     togglePreferredCompareMode,
     createNewChat,
@@ -179,7 +186,18 @@ export function Composer() {
   const currentModelId = activeConversation?.selectedModelId ?? preferredModelId;
   const activeModel = models.find((m) => m.id === currentModelId) ?? models[0];
   const currentMode = activeConversation ? (activeConversation.orchestrationMode ?? 'single') : preferredMode;
+  const currentDepth: ThinkingDepth = activeConversation
+    ? (activeConversation.thinkingDepth ?? 'balanced')
+    : preferredDepth;
   const contextLimit = activeModel?.capabilities.maxContextTokens ?? 128_000;
+
+  const applyDepth = (depth: ThinkingDepth) => {
+    if (convId) {
+      setConversationDepth(convId, depth);
+    } else {
+      setPreferredDepth(depth);
+    }
+  };
 
   const estimatedTokens = useMemo(
     () =>
@@ -258,7 +276,11 @@ export function Composer() {
     if (item.action === 'mode' && item.mode) {
       applyMode(item.mode);
       setText('');
-      pushToast({ kind: 'info', message: `Orchestration mode switched to ${item.label.replace('Mode: ', '')}.` });
+      pushToast({ kind: 'info', message: `Mode switched to ${item.label.replace('Mode: ', '')}.` });
+    } else if (item.action === 'depth' && item.depth) {
+      applyDepth(item.depth);
+      setText('');
+      pushToast({ kind: 'info', message: `Reasoning depth set to ${item.depth}.` });
     } else if (item.action === 'template') {
       if (item.mode) applyMode(item.mode);
       setText(item.templateText ?? '');
@@ -722,6 +744,20 @@ export function Composer() {
                 {currentMode}
               </span>
             )}
+
+            <button
+              type="button"
+              disabled={isActiveStreaming}
+              onClick={() => {
+                const order: ThinkingDepth[] = ['fast', 'balanced', 'deep'];
+                const next = order[(order.indexOf(currentDepth) + 1) % order.length]!;
+                applyDepth(next);
+              }}
+              title="Click to cycle speed/depth: Fast -> Balanced -> Full Depth"
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+            >
+              {currentDepth === 'fast' ? 'Fast' : currentDepth === 'deep' ? 'Full Depth' : 'Balanced'}
+            </button>
 
             {killSwitch.active && (
               <span className="rounded-md bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:text-red-300">

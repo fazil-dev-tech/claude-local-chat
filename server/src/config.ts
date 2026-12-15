@@ -160,8 +160,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const modelA: ModelConfig = {
     slot: 'A',
     id: envStr(env, 'MODEL_A_ID', 'MODEL_1_ID') || 'model-a',
-    displayName: envStr(env, 'MODEL_A_NAME', 'MODEL_1_NAME') || 'Nemotron 3.5 Lightning 30B',
-    roleTag: envStr(env, 'MODEL_A_ROLE_TAG') || 'Fast Router & Coder',
+    displayName: envStr(env, 'MODEL_A_NAME', 'MODEL_1_NAME') || 'Fast Chat & Code',
+    roleTag: envStr(env, 'MODEL_A_ROLE_TAG') || 'Fastest Everyday Chat, Routing & Code',
     format: parseFormat(envStr(env, 'MODEL_A_FORMAT', 'MODEL_1_FORMAT'), 'openai'),
     baseUrl:
       envStr(env, 'MODEL_A_BASE_URL', 'MODEL_1_BASE_URL') || 'https://integrate.api.nvidia.com/v1',
@@ -196,8 +196,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const modelB: ModelConfig = {
     slot: 'B',
     id: envStr(env, 'MODEL_B_ID', 'MODEL_2_ID') || 'model-b',
-    displayName: envStr(env, 'MODEL_B_NAME', 'MODEL_2_NAME') || 'Nemotron 3 Ultra 550B',
-    roleTag: envStr(env, 'MODEL_B_ROLE_TAG') || '550B Planner & Synthesizer',
+    displayName: envStr(env, 'MODEL_B_NAME', 'MODEL_2_NAME') || 'Deep Reasoning & Architect',
+    roleTag: envStr(env, 'MODEL_B_ROLE_TAG') || 'Complex Reasoning, System Design & Synthesis',
     format: parseFormat(envStr(env, 'MODEL_B_FORMAT', 'MODEL_2_FORMAT'), 'openai'),
     baseUrl:
       envStr(env, 'MODEL_B_BASE_URL', 'MODEL_2_BASE_URL') || 'https://integrate.api.nvidia.com/v1',
@@ -230,8 +230,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const modelC: ModelConfig = {
     slot: 'C',
     id: envStr(env, 'MODEL_C_ID', 'MODEL_3_ID') || 'model-c',
-    displayName: envStr(env, 'MODEL_C_NAME', 'MODEL_3_NAME') || 'Nemotron 3 Nano Omni 30B',
-    roleTag: envStr(env, 'MODEL_C_ROLE_TAG') || 'Vision Analyst & Critic',
+    displayName: envStr(env, 'MODEL_C_NAME', 'MODEL_3_NAME') || 'Vision & Review',
+    roleTag: envStr(env, 'MODEL_C_ROLE_TAG') || 'Images, Scanned PDFs & Independent Critique',
     format: parseFormat(envStr(env, 'MODEL_C_FORMAT', 'MODEL_3_FORMAT'), 'openai'),
     baseUrl:
       envStr(env, 'MODEL_C_BASE_URL', 'MODEL_3_BASE_URL') || 'https://integrate.api.nvidia.com/v1',
@@ -263,32 +263,59 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     envStr(env, 'MODEL_D_API_KEY', 'MODEL_4_API_KEY'),
     envStr(env, 'MODEL_D_API_KEYS', 'MODEL_4_API_KEYS'),
   );
+  const modelDBaseUrl =
+    envStr(env, 'MODEL_D_BASE_URL', 'MODEL_4_BASE_URL') ||
+    'https://integrate.api.nvidia.com/v1';
+  const modelDModelId =
+    envStr(env, 'MODEL_D_MODEL', 'MODEL_4_MODEL') || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const isCosmosModelD =
+    modelDModelId.toLowerCase().includes('cosmos') ||
+    modelDBaseUrl.toLowerCase().includes('/cosmos/');
+
   const modelD: ModelConfig = {
     slot: 'D',
     id: envStr(env, 'MODEL_D_ID', 'MODEL_4_ID') || 'model-d',
-    displayName: envStr(env, 'MODEL_D_NAME', 'MODEL_4_NAME') || 'NVIDIA Cosmos 3 Nano',
-    roleTag: envStr(env, 'MODEL_D_ROLE_TAG') || 'Spatial & Physical World',
-    format: parseFormat(envStr(env, 'MODEL_D_FORMAT', 'MODEL_4_FORMAT'), 'custom'),
-    baseUrl:
-      envStr(env, 'MODEL_D_BASE_URL', 'MODEL_4_BASE_URL') ||
-      'https://ai.api.nvidia.com/v1/cosmos/nvidia/cosmos3-nano',
+    displayName:
+      envStr(env, 'MODEL_D_NAME', 'MODEL_4_NAME') ||
+      (isCosmosModelD ? 'Spatial World' : 'Heavy Coding & Vision'),
+    roleTag:
+      envStr(env, 'MODEL_D_ROLE_TAG') ||
+      (isCosmosModelD
+        ? 'Spatial & Physical World'
+        : '120B All-Rounder Coding, Reasoning & Vision'),
+    format: parseFormat(
+      envStr(env, 'MODEL_D_FORMAT', 'MODEL_4_FORMAT'),
+      isCosmosModelD ? 'custom' : 'openai',
+    ),
+    baseUrl: modelDBaseUrl,
     apiKey: keysD.primary,
     apiKeys: keysD.all,
     authType: parseAuthType(envStr(env, 'MODEL_D_AUTH_TYPE', 'MODEL_4_AUTH_TYPE'), 'bearer'),
     authHeaderName: envStr(env, 'MODEL_D_AUTH_HEADER', 'MODEL_4_AUTH_HEADER'),
-    streaming: parseStreaming(envStr(env, 'MODEL_D_STREAMING', 'MODEL_4_STREAMING'), 'none'),
-    modelId: envStr(env, 'MODEL_D_MODEL', 'MODEL_4_MODEL') || 'nvidia/cosmos3-nano',
+    streaming: parseStreaming(
+      envStr(env, 'MODEL_D_STREAMING', 'MODEL_4_STREAMING'),
+      isCosmosModelD ? 'none' : 'sse',
+    ),
+    modelId: modelDModelId,
     contextWindow: parseIntSafe(
       envStr(env, 'MODEL_D_CONTEXT_WINDOW', 'MODEL_4_CONTEXT_WINDOW'),
-      32768,
+      isCosmosModelD ? 32768 : 131072,
       1024,
       2000000,
     ),
     supportsImages: parseBool(
       envStr(env, 'MODEL_D_SUPPORTS_IMAGES', 'MODEL_4_SUPPORTS_IMAGES'),
-      false,
+      !isCosmosModelD,
     ),
-    extraBody: parseExtraBody(envStr(env, 'MODEL_D_EXTRA_BODY')),
+    extraBody: parseExtraBody(
+      envStr(env, 'MODEL_D_EXTRA_BODY'),
+      isCosmosModelD
+        ? undefined
+        : {
+            top_p: 0.95,
+            chat_template_kwargs: { enable_thinking: true },
+          },
+    ),
   };
 
   const img1Keys = parseKeyPool(

@@ -15,7 +15,11 @@ import {
 import { DagValidationError, executeDag, validateAndSortDag } from '../../server/src/agents/dag.js';
 import { KeyHealthRegistry } from '../../server/src/agents/keyRegistry.js';
 import { orchestrateChatRun, type OrchestratorStreamEvent } from '../../server/src/agents/orchestrator.js';
-import { validateWithSingleRepair } from '../../server/src/agents/schemaRepair.js';
+import {
+  repairJsonStringControlChars,
+  validateAgainstSchema,
+  validateWithSingleRepair,
+} from '../../server/src/agents/schemaRepair.js';
 import {
   assertSafePublicUrl,
   evaluateSafeMath,
@@ -506,5 +510,22 @@ describe('Multi-agent orchestration modes, failover, budget exhaustion, cancella
       type: 'done',
       finishReason: 'stop',
     });
+  });
+
+  it('repairs unescaped newlines in JSON string literals automatically without an extra LLM roundtrip', () => {
+    const rawWithNewlines = '{"summary":"ok","code":"line 1\nline 2\ttabbed",}';
+    const repairedStr = repairJsonStringControlChars(rawWithNewlines);
+    const parsed = JSON.parse(repairedStr) as { summary: string; code: string };
+    expect(parsed.summary).toBe('ok');
+    expect(parsed.code).toBe('line 1\nline 2\ttabbed');
+
+    const check = validateAgainstSchema(
+      '{"summary":"fixed","deliverables":[{"title":"demo","language":"ts","content":"const x = 1;\nconst y = 2;"}]}',
+      z.object({
+        summary: z.string(),
+        deliverables: z.array(z.object({ title: z.string(), language: z.string(), content: z.string() })),
+      }),
+    );
+    expect(check.ok).toBe(true);
   });
 });

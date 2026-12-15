@@ -2,7 +2,7 @@ import { log, redactSecrets } from '../../logger.js';
 import { mapHttpError, mapThrownError } from '../errors.js';
 import { buildAuthHeaders, performUpstreamFetch } from '../httpClient.js';
 import { parseSseStream, safeJsonParse } from '../sseParser.js';
-import type { ChatMessage, ModelConfig, StreamEvent } from '../types.js';
+import type { ChatMessage, ModelConfig, StreamEvent, ThinkingDepth } from '../types.js';
 
 function resolveOpenAiUrl(baseUrl: string): string {
   const clean = baseUrl.replace(/\/+$/, '');
@@ -63,6 +63,7 @@ export async function* streamOpenAiFormat(
     signal: AbortSignal;
     apiKeyOverride?: string;
     disableThinking?: boolean;
+    depth?: ThinkingDepth;
   },
   timeoutMs: number,
 ): AsyncGenerator<StreamEvent, void, undefined> {
@@ -76,19 +77,57 @@ export async function* streamOpenAiFormat(
 
   const buildPayload = (includeStreamUsage: boolean): Record<string, unknown> => {
     const extra: Record<string, unknown> = { ...(effectiveConfig.extraBody ?? {}) };
-    if (req.disableThinking) {
+    const existingKwargs =
+      'chat_template_kwargs' in extra &&
+      extra.chat_template_kwargs &&
+      typeof extra.chat_template_kwargs === 'object' &&
+      !Array.isArray(extra.chat_template_kwargs)
+        ? (extra.chat_template_kwargs as Record<string, unknown>)
+        : {};
+    const supportsNimThinking = Boolean(
+      'chat_template_kwargs' in extra ||
+        'reasoning_budget' in extra ||
+        effectiveConfig.baseUrl.includes('integrate.api.nvidia.com'),
+    );
+
+    const effectiveDepth: ThinkingDepth | undefined = req.disableThinking
+      ? 'fast'
+      : req.depth;
+
+    if (effectiveDepth === 'fast') {
       delete extra.reasoning_budget;
-      if (
-        'chat_template_kwargs' in extra &&
-        extra.chat_template_kwargs &&
-        typeof extra.chat_template_kwargs === 'object' &&
-        !Array.isArray(extra.chat_template_kwargs)
-      ) {
+      delete extra.low_effort;
+      if (supportsNimThinking) {
         extra.chat_template_kwargs = {
-          ...(extra.chat_template_kwargs as Record<string, unknown>),
+          ...existingKwargs,
           enable_thinking: false,
         };
       }
+    } else if (effectiveDepth === 'balanced' && supportsNimThinking) {
+      const targetMax = req.maxTokens ?? 4096;
+      if (targetMax <= 512) {
+        delete extra.reasoning_budget;
+        delete extra.low_effort;
+        extra.chat_template_kwargs = {
+          ...existingKwargs,
+          enable_thinking: false,
+        };
+      } else {
+        extra.chat_template_kwargs = {
+          ...existingKwargs,
+          enable_thinking: true,
+        };
+        extra.low_effort = true;
+        extra.reasoning_budget = Math.min(1024, Math.max(256, Math.floor(targetMax * 0.3)));
+      }
+    } else if (effectiveDepth === 'deep' && supportsNimThinking) {
+      const targetMax = req.maxTokens ?? 16384;
+      delete extra.low_effort;
+      extra.chat_template_kwargs = {
+        ...existingKwargs,
+        enable_thinking: true,
+      };
+      extra.reasoning_budget = Math.min(16384, Math.max(1024, Math.floor(targetMax * 0.65)));
     }
 
     const payload: Record<string, unknown> = {

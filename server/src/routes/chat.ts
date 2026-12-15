@@ -66,6 +66,7 @@ export function createChatRouter(
       const events = orchestrateChatRun(
         {
           mode: validation.data.mode ?? 'single',
+          depth: validation.data.depth ?? 'balanced',
           modelId: validation.data.modelId,
           messages: validation.data.messages,
           system: validation.data.system,

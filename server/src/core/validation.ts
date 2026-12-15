@@ -40,6 +40,8 @@ const chatMessageSchema = z.object({
   content: z.array(contentPartSchema).min(1, 'Message must include at least one content part.'),
 });
 
+export const depthSchema = z.enum(['fast', 'balanced', 'deep']);
+
 export const orchestrationModeSchema = z.enum([
   'single',
   'auto',
@@ -61,6 +63,7 @@ export const budgetOverrideSchema = z.object({
 export const chatRequestSchema = z.object({
   modelId: z.string().trim().min(1, 'modelId is required.').max(128),
   mode: orchestrationModeSchema.optional().default('single'),
+  depth: depthSchema.optional().default('balanced'),
   budget: budgetOverrideSchema.optional(),
   messages: z
     .array(chatMessageSchema)

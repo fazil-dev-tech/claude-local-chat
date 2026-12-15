@@ -1,6 +1,6 @@
 import { log } from '../logger.js';
 import type { RegisteredModel } from '../providers/index.js';
-import type { ChatMessage, ErrorCode, ProviderAdapter } from '../providers/types.js';
+import type { ChatMessage, ErrorCode, ProviderAdapter, ThinkingDepth } from '../providers/types.js';
 import { cleanText, normalizeMessages } from './normalize.js';
 import { isRetryableUpstreamBeforeToken, waitForBackoff } from './retry.js';
 import { countConversationTokens, defaultCharTokenizer, type Tokenizer } from './tokenizer.js';
@@ -164,6 +164,8 @@ async function describeImagesWithModel(
         ],
         maxTokens: 400,
         temperature: 0.2,
+        disableThinking: true,
+        depth: 'fast',
         signal,
       })) {
         if (ev.type === 'delta') description += ev.text;
@@ -203,8 +205,9 @@ export function validateChatPayload(rawBody: unknown):
   return { ok: true, data: parsed.data };
 }
 
-export type PipelineChatInput = Omit<ValidatedChatRequest, 'mode'> & {
+export type PipelineChatInput = Omit<ValidatedChatRequest, 'mode' | 'depth'> & {
   mode?: ValidatedChatRequest['mode'];
+  depth?: ThinkingDepth;
 };
 
 export async function* executeChatPipeline(
@@ -352,6 +355,7 @@ export async function* executeChatPipeline(
       system: systemPrompt,
       temperature: input.temperature,
       maxTokens: input.maxTokens,
+      depth: input.depth,
       signal,
     })) {
       if (signal.aborted) {
@@ -412,6 +416,12 @@ export async function* executeChatPipeline(
 
       if (ev.type === 'done') {
         if (!shouldRetry) {
+          if (emittedReasoning && !emittedDelta && ev.finishReason === 'length') {
+            yield {
+              type: 'delta',
+              text: '> **Thinking token limit reached.** Increase Max Output Tokens in Settings or switch **Depth** to **Fast** / **Balanced** for an immediate answer.',
+            };
+          }
           yield ev;
           return;
         }

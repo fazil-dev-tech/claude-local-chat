@@ -47,6 +47,7 @@ All endpoints bind exclusively to `127.0.0.1` and reject non-localhost `Host`, f
 - **Request Schema (`chatRequestSchema` in `server/src/core/validation.ts`)**:
   - `modelId`: string (1..128)
   - `mode`: `'single' | 'auto' | 'pipeline' | 'parallel' | 'debate' | 'writer-critic' | 'deep-research'` (default `'single'`)
+  - `depth`: `'fast' | 'balanced' | 'deep'` (default `'balanced'` — controls NIM thinking budgets, low_effort mode, Auto fast-path, and parallel DAG complexity)
   - `budget?`: `{ maxAgentCalls?, maxTotalTokens?, maxWallTimeMs?, maxLoopIterations?, maxConcurrency? }`
   - `messages`: `1..200` messages; each text part `<= 100,000` chars; images `png|jpeg|webp|gif` base64 `<= 14MB` chars
   - `system?`: string (`<= 100,000` chars)
