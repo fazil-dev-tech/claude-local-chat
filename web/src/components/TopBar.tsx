@@ -84,7 +84,7 @@ const DEPTH_OPTIONS: Array<{ value: ThinkingDepth; label: string; hint: string }
   {
     value: 'balanced',
     label: 'Balanced',
-    hint: 'Capped low-effort reasoning + fast multi-agent synthesis.',
+    hint: 'Capped ~1k quick reasoning budget + fast multi-agent synthesis.',
   },
   {
     value: 'deep',

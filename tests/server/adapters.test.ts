@@ -60,6 +60,12 @@ describe('provider adapters and registry', () => {
     const list = registry.listPublic(false);
 
     expect(list).toHaveLength(4);
+    expect(list.map((m) => m.displayName)).toEqual([
+      'Fast Chat & Code',
+      'Deep Reasoning & Architect',
+      'Vision & Review',
+      'Heavy Coding & Vision',
+    ]);
     expect(list[0]!.enabled).toBe(false);
     expect(list[0]!.disabledReason).toContain('MODEL_A_API_KEY');
     expect(list[1]!.enabled).toBe(false);
@@ -68,6 +74,20 @@ describe('provider adapters and registry', () => {
     expect(list[2]!.disabledReason).toContain('MODEL_C_API_KEY');
     expect(list[3]!.enabled).toBe(false);
     expect(list[3]!.disabledReason).toContain('MODEL_D_API_KEY');
+
+    const cosmosConfig = loadConfig({
+      PORT: '3000',
+      MOCK: '0',
+      MODEL_D_MODEL: 'nvidia/cosmos3-nano',
+    });
+    expect(cosmosConfig.models[3]).toMatchObject({
+      id: 'model-d',
+      displayName: 'Spatial World',
+      roleTag: 'Spatial & Physical World',
+      format: 'custom',
+      streaming: 'none',
+      supportsImages: false,
+    });
   });
 
   it('modelA (OpenAI SSE) parses deltas, malformed JSON lines, usage, and [DONE]', async () => {
@@ -405,7 +425,7 @@ describe('provider adapters and registry', () => {
     }
     const balancedBody = JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body ?? '{}')) as Record<string, unknown>;
     expect(balancedBody.chat_template_kwargs).toEqual({ enable_thinking: true });
-    expect(balancedBody.low_effort).toBe(true);
+    expect(balancedBody.low_effort).toBeUndefined();
     expect(balancedBody.reasoning_budget).toBe(1024);
 
     for await (const _ of nimModel.stream({

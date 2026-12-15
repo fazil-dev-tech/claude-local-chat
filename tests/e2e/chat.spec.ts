@@ -13,7 +13,7 @@ test.describe('Claude Local Chat E2E Smoke Suite', () => {
     await page.getByLabel('Send message').click();
 
     const assistantMsg = page.getByTestId('assistant-message').first();
-    await expect(assistantMsg).toContainText('Fast Chat & Code (Lightning 30B) (Mock)', {
+    await expect(assistantMsg).toContainText('Fast Chat & Code (Mock)', {
       timeout: 10000,
     });
     await expect(assistantMsg).toContainText('Hello from', { timeout: 10000 });
@@ -24,7 +24,7 @@ test.describe('Claude Local Chat E2E Smoke Suite', () => {
     await page.reload();
     await expect(page.getByTestId('user-message').first()).toContainText('Explain SSE briefly');
     await expect(page.getByTestId('assistant-message').first()).toContainText(
-      'Fast Chat & Code (Lightning 30B) (Mock)',
+      'Fast Chat & Code (Mock)',
     );
 
     // 2. Regenerate on first assistant message (and verify branch switcher 2/2)
@@ -39,7 +39,7 @@ test.describe('Claude Local Chat E2E Smoke Suite', () => {
     await composer.fill('Now answer as Model B');
     await page.getByLabel('Send message').click();
     await expect(page.getByTestId('assistant-message').nth(1)).toContainText(
-      'Deep Architect (Ultra 550B) (Mock)',
+      'Deep Reasoning & Architect (Mock)',
       { timeout: 10000 },
     );
 
@@ -128,7 +128,7 @@ test.describe('Claude Local Chat E2E Smoke Suite', () => {
     await expect(inspector).toBeVisible();
     await expect(inspector).toContainText('Run ID');
     await inspector.getByRole('button', { name: /Key Pool Health/i }).click();
-    await expect(inspector).toContainText('Lightning 30B');
+    await expect(inspector).toContainText('Fast Chat & Code');
     await page.getByLabel('Close inspector').click();
 
     // 10. New chat + Compare mode (both models side-by-side)
@@ -139,10 +139,10 @@ test.describe('Claude Local Chat E2E Smoke Suite', () => {
     await page.getByLabel('Send message').click();
     const compareView = page.getByTestId('compare-view');
     await expect(compareView).toBeVisible({ timeout: 10000 });
-    await expect(compareView).toContainText('Fast Chat & Code (Lightning 30B) (Mock)', {
+    await expect(compareView).toContainText('Fast Chat & Code (Mock)', {
       timeout: 10000,
     });
-    await expect(compareView).toContainText('Deep Architect (Ultra 550B) (Mock)', { timeout: 10000 });
+    await expect(compareView).toContainText('Deep Reasoning & Architect (Mock)', { timeout: 10000 });
 
     // Check Reasoning Depth selector and Modes & Models guide modal
     await expect(page.getByLabel('Reasoning depth')).toHaveValue('balanced');

@@ -2,11 +2,11 @@
 
 ## 1.2.1 — Response Speed, Reasoning Depth Controls, Model-D Repair & Task Naming
 - **Speed & Reliability Fixes (`server/src/`)**:
-  - Added explicit `depth` selector (`'fast' | 'balanced' | 'deep'`) across API schema, `pipeline.ts`, `orchestrator.ts`, `TopBar.tsx`, and `/fast` `/balanced` `/deep` composer commands. Eliminated forced 16,384-token silent thinking stalls in `fast` (`~0.8s–2s`) and `balanced` (`low_effort: true`, capped budget strictly `< max_tokens`) modes so queries never exhaust tokens silently and falsely trigger Retry.
+  - Added explicit `depth` selector (`'fast' | 'balanced' | 'deep'`) across API schema, `pipeline.ts`, `orchestrator.ts`, `TopBar.tsx`, and `/fast` `/balanced` `/deep` composer commands. Eliminated forced 16,384-token silent thinking stalls in `fast` (`~0.8s-2s`) and `balanced` (`~1k` capped `reasoning_budget`, strictly `< max_tokens`) modes so queries never exhaust tokens silently and falsely trigger Retry.
   - Added deterministic local `Auto` fast-path for short conversational prompts (skipping extra Router LLM roundtrips), fast single-wave parallel execution for `fast` DAG runs, and `repairJsonStringControlChars` in `schemaRepair.ts` to auto-heal unescaped newlines/trailing commas before triggering repair retries.
   - Replaced deprecated/404 `cosmos3-nano` default on `model-d` with live `nvidia/nemotron-3.5-super-vl-120b-a12b` (`openai` SSE, vision-enabled, `131k` context), added Vercel 42s specialist wall-time capping before the 60s platform socket limit, and enabled `trust proxy` on Vercel.
 - **Task-Based Naming & Mode Guide UX**:
-  - Renamed models cleanly by task/strength (`Fast Chat & Code (Lightning 30B)`, `Deep Architect (Ultra 550B)`, `Vision & Review (Nano Omni 30B)`, `Heavy Coding & Vision (Super VL 120B)`), clarified orchestration dropdown labels (`Quick Chat (Single)`, `Smart Auto (Adaptive)`, `Parallel Team (DAG)`, etc.), and added a `Models, Modes & Depth Guide` dialog cleanly outside the sticky `<header>` stacking context.
+  - Renamed models cleanly by task/strength (`Fast Chat & Code`, `Deep Reasoning & Architect`, `Vision & Review`, `Heavy Coding & Vision`), clarified orchestration dropdown labels (`Quick Chat (Single)`, `Smart Auto (Adaptive)`, `Parallel Team (DAG)`, etc.), and added a `Models, Modes & Depth Guide` dialog cleanly outside the sticky `<header>` stacking context.
 
 ## 1.2.0 — Deep Research, SSRF-Safe Tools, Canvas Studio, JSX/Mermaid Sandboxes & Workspaces
 - **Orchestration & Reasoning (`server/src/`)**:

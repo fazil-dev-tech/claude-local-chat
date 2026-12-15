@@ -105,9 +105,9 @@ export async function* streamOpenAiFormat(
       }
     } else if (effectiveDepth === 'balanced' && supportsNimThinking) {
       const targetMax = req.maxTokens ?? 4096;
+      delete extra.low_effort;
       if (targetMax <= 512) {
         delete extra.reasoning_budget;
-        delete extra.low_effort;
         extra.chat_template_kwargs = {
           ...existingKwargs,
           enable_thinking: false,
@@ -117,12 +117,10 @@ export async function* streamOpenAiFormat(
           ...existingKwargs,
           enable_thinking: true,
         };
-        extra.low_effort = true;
         extra.reasoning_budget = Math.min(1024, Math.max(256, Math.floor(targetMax * 0.3)));
       }
     } else if (effectiveDepth === 'deep' && supportsNimThinking) {
       const targetMax = req.maxTokens ?? 16384;
-      delete extra.low_effort;
       extra.chat_template_kwargs = {
         ...existingKwargs,
         enable_thinking: true,

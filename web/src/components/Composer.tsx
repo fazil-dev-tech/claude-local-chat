@@ -30,7 +30,7 @@ interface SlashCommandItem {
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
   { command: '/fast', label: 'Depth: Fast (Instant)', description: 'Skip hidden thinking for ~0.8-2s replies', action: 'depth', depth: 'fast' },
-  { command: '/balanced', label: 'Depth: Balanced (Default)', description: 'Low-effort thinking + crisp speed', action: 'depth', depth: 'balanced' },
+  { command: '/balanced', label: 'Depth: Balanced (Default)', description: 'Capped ~1k thinking budget + crisp speed', action: 'depth', depth: 'balanced' },
   { command: '/deep', label: 'Depth: Full Depth (16k)', description: 'Max reasoning budget + full multi-agent depth', action: 'depth', depth: 'deep' },
   { command: '/single', label: 'Mode: Quick Chat (Single)', description: 'Direct fast stream from selected model', action: 'mode', mode: 'single' },
   { command: '/auto', label: 'Mode: Auto Router', description: 'Automatically route simple vs multi-agent tasks', action: 'mode', mode: 'auto' },
