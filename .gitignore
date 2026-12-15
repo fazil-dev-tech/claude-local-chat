@@ -1,0 +1,15 @@
+node_modules/
+dist/
+server/dist/
+web/dist/
+.env
+.env.*
+!.env.example
+.vercel/
+apis.txt
+*.log
+playwright-report/
+test-results/
+coverage/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sandboxed Artifact Preview</title>
+  </head>
+  <body>
+    <script>
+      (function () {
+        var rendered = false;
+        window.addEventListener('message', function (ev) {
+          if (rendered) return;
+          if (ev.source !== window.parent) return;
+          var payload = ev.data;
+          if (!payload || payload.__type !== 'render-artifact' || typeof payload.html !== 'string') {
+            return;
+          }
+          rendered = true;
+          document.open();
+          document.write(payload.html);
+          document.close();
+        });
+        try {
+          window.parent.postMessage({ __type: 'artifact-sandbox-ready' }, '*');
+        } catch (_e) {
+          // Ignore postMessage failures when unmounted
+        }
+      })();
+    </script>
+  </body>
+</html>

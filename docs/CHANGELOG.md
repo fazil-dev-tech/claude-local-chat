@@ -1,0 +1,32 @@
+# Changelog
+
+## 1.1.2 — Interactive Artifact Sandbox, Auto-Title & Wall-Time Fixes
+- Served interactive HTML artifacts via `/artifact-sandbox.html` with a dedicated `default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'` CSP inside `<iframe sandbox="allow-scripts">` (without `allow-same-origin`), solving the production CSP block where inline scripts inside `srcdoc` inherited `script-src 'self'` from the main page.
+- Added an ephemeral in-memory `localStorage`/`sessionStorage` shim plus runtime error reporter + reload button to `ArtifactPanel` so HTML games/apps (e.g., 2048 high-score state) execute safely inside the null-origin sandbox.
+- Fixed auto-title generation for chats started via the sidebar `+ New chat` button and enabled `disableThinking` (`maxTokens: 64`) in `/api/title`.
+- Raised default `AGENT_MAX_WALL_TIME_MS` to `300000` (5 min), mapped wall-time exhaustion to `TIMEOUT`, split `inputTokensUsed`/`outputTokensUsed` in `RunBudgetTracker`, and switched tiny token metrics to crisp `tabular-nums`.
+
+## 1.1.1 — Live NIM Structured-JSON & Stream Hardening
+- Added `disableThinking` flag for structured-JSON specialist calls & schema repair retries in `openai.ts` and `orchestrator.ts` (prevents thinking models from consuming specialist `maxTokens` inside `reasoning_content`), and raised specialist `maxTokens` / `AGENT_MAX_CALLS` (`12`) defaults.
+- Forwarded `reasoning` SSE events in Single mode (`server/src/core/pipeline.ts`) so `Model Thinking` disclosures work in both `Single` and `Auto -> single` flows.
+- Surfaced mid-stream `synthesizer` errors with `partialText` preservation and `finishReason: 'error'` rather than silent `'stop'`.
+- Preserved `req.system` on Cosmos multimodal array requests and checked HTTP 200 JSON error bodies in `custom.ts`.
+- Propagated `retryAfterMs` to `KeyHealthRegistry`, fixed `RunBudgetTracker.incrementLoopIteration()` boundary reporting, and tracked pre-DAG image tool calls in run budgets and timelines.
+
+## 1.1.0 — Multi-Key Registry & Multi-Agent Orchestration Layer
+- Expanded provider configuration from 2 to **4 LLM/multimodal slots** (`model-a`..`model-d`) plus **2 image-generation endpoints** (`flux-klein`, `flux-dev`) tailored to the NVIDIA NIM keys in local `.env`.
+- Added `reasoning_content` (`reasoning` SSE event) and model-specific `extraBody` support for Nemotron thinking models.
+- Added `/server/src/agents/` orchestration layer:
+  - `KeyHealthRegistry` with `healthy`/`cooling-down`/`dead` circuit states, rolling error rates, 429 cooldowns, and opt-in key pools (`KEY_POOL_ENABLED`).
+  - Declarative specialist definitions (`Router`, `Planner`, `Researcher`, `Coder`, `Critic`, `Synthesizer`) with Zod output schemas and 1-shot repair retries.
+  - Topological DAG scheduler with cycle detection, bounded concurrency, shared scratchpad, and untrusted output isolation.
+  - All 6 orchestration modes: `Single`, `Auto`, `Pipeline`, `Parallel`, `Debate`, and `Writer-Critic`.
+  - Allowlisted tools (`calculator`, `json_validate`, `generate_image`) without `eval`.
+  - Per-run safety budgets (`maxAgentCalls`, `maxTotalTokens`, `maxWallTimeMs`, `maxLoopIterations`) and Global Kill Switch (`/api/agents/kill-switch`).
+- Added frontend Orchestration Mode selector, collapsible Agent Activity Timeline, Reasoning disclosure, and Multi-Agent & Key Health Inspector modal.
+- Added comprehensive Vitest coverage, 24-concurrent load smoke test, GitHub Actions CI workflow, and `/docs/*` engineering documentation.
+
+## 1.0.0 — Initial Localhost Dual-Model Chat Application
+- Localhost-only (`127.0.0.1`) Express 5 + React 19 + Vite 8 + Tailwind CSS v4 chat application.
+- OpenAI-compatible, Anthropic-style, Gemini-style, custom, and `MOCK=1` adapters with byte-safe SSE parser, pipeline normalization, context budgeting, and pre-token retry.
+- Browser-only IndexedDB + `localStorage` persistence, `BroadcastChannel` multi-tab sync, branching edit/regenerate tree, image resizing, PDF-as-text extraction, DOMPurify sanitization, and sandboxed HTML/SVG/Markdown Artifacts-lite preview.
