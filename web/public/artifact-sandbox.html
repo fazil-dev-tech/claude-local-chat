@@ -8,23 +8,35 @@
     <script>
       (function () {
         var rendered = false;
-        window.addEventListener('message', function (ev) {
+        function notifyReady() {
           if (rendered) return;
+          try {
+            window.parent.postMessage({ __type: 'artifact-sandbox-ready' }, '*');
+          } catch (_e) {
+            // Ignore postMessage failures when unmounted
+          }
+        }
+        window.addEventListener('message', function (ev) {
           if (ev.source !== window.parent) return;
           var payload = ev.data;
-          if (!payload || payload.__type !== 'render-artifact' || typeof payload.html !== 'string') {
+          if (!payload || typeof payload !== 'object') return;
+          if (payload.__type === 'artifact-ping') {
+            notifyReady();
+            return;
+          }
+          if (rendered) return;
+          if (payload.__type !== 'render-artifact' || typeof payload.html !== 'string') {
             return;
           }
           rendered = true;
+          try {
+            window.parent.postMessage({ __type: 'artifact-rendered' }, '*');
+          } catch (_e2) {}
           document.open();
           document.write(payload.html);
           document.close();
         });
-        try {
-          window.parent.postMessage({ __type: 'artifact-sandbox-ready' }, '*');
-        } catch (_e) {
-          // Ignore postMessage failures when unmounted
-        }
+        notifyReady();
       })();
     </script>
   </body>

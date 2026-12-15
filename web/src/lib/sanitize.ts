@@ -107,13 +107,61 @@ const ARTIFACT_RUNTIME_SHIM = `<script>
       } catch (_err2) {}
     }
   });
-  var sendErr = function (msg) {
+  var postToParent = function (payload) {
     try {
-      window.parent.postMessage({ __type: 'artifact-runtime-error', message: String(msg || 'Runtime script error') }, '*');
+      window.parent.postMessage(payload, '*');
     } catch (_e) {}
   };
+  postToParent({ __type: 'artifact-rendered' });
+  var sendErr = function (msg) {
+    postToParent({ __type: 'artifact-runtime-error', message: String(msg || 'Runtime script error') });
+  };
+  var formatArg = function (arg) {
+    if (typeof arg === 'string') return arg;
+    if (arg instanceof Error) return (arg.name ? arg.name + ': ' : '') + arg.message;
+    if (arg && typeof arg === 'object' && arg.nodeType === 1 && arg.tagName) {
+      return '<' + String(arg.tagName).toLowerCase() + (arg.id ? '#' + arg.id : '') + '>';
+    }
+    try {
+      var seen = [];
+      return JSON.stringify(arg, function (_k, v) {
+        if (typeof v === 'object' && v !== null) {
+          if (seen.indexOf(v) !== -1) return '[Circular]';
+          seen.push(v);
+        }
+        return v;
+      });
+    } catch (_jsonErr) {
+      return String(arg);
+    }
+  };
+  ['log', 'info', 'warn', 'error', 'debug'].forEach(function (level) {
+    var orig = window.console && window.console[level];
+    if (typeof orig !== 'function') return;
+    window.console[level] = function () {
+      try {
+        var parts = [];
+        for (var i = 0; i < arguments.length; i++) {
+          parts.push(formatArg(arguments[i]));
+        }
+        var text = parts.join(' ');
+        if (text.length > 500) text = text.slice(0, 497) + '...';
+        postToParent({ __type: 'artifact-console', level: level, text: text });
+      } catch (_fmtErr) {}
+      return orig.apply(window.console, arguments);
+    };
+  });
+  window.addEventListener('securitypolicyviolation', function (ev) {
+    var uri = ev && ev.blockedURI ? String(ev.blockedURI) : '';
+    var directive = ev && ev.effectiveDirective ? String(ev.effectiveDirective) : 'resource';
+    if (uri && (uri.indexOf('http://') === 0 || uri.indexOf('https://') === 0 || uri.indexOf('//') === 0)) {
+      postToParent({ __type: 'artifact-csp-violation', blockedUri: uri, directive: directive });
+    }
+  });
   window.addEventListener('error', function (ev) {
-    sendErr(ev && ev.message ? ev.message : 'Uncaught script error');
+    if (ev && ev.message) {
+      sendErr(ev.message);
+    }
   });
   window.addEventListener('unhandledrejection', function (ev) {
     var r = ev && ev.reason;
@@ -124,12 +172,18 @@ const ARTIFACT_RUNTIME_SHIM = `<script>
 
 /**
  * Wraps user/model HTML inside a locked-down document with a strict zero-network CSP meta tag
- * and an ephemeral in-memory storage shim for rendering inside an <iframe sandbox="allow-scripts">
+ * and an ephemeral in-memory storage/console shim for rendering inside an <iframe sandbox="allow-scripts">
  * (without allow-same-origin).
  */
-export function buildSandboxedHtmlDocument(rawHtml: string): string {
+export function buildSandboxedHtmlDocument(
+  rawHtml: string,
+  options?: { theme?: 'light' | 'dark' },
+): string {
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">`;
-  const injectedHead = `${cspMeta}\n${ARTIFACT_RUNTIME_SHIM}`;
+  const baseBg = options?.theme === 'dark' ? '#181715' : '#ffffff';
+  const baseFg = options?.theme === 'dark' ? '#edeae4' : '#1a1917';
+  const defaultBodyStyle = `<style data-sandbox-defaults>html, body { color-scheme: ${options?.theme === 'dark' ? 'dark' : 'light'}; }</style>`;
+  const injectedHead = `${cspMeta}\n${defaultBodyStyle}\n${ARTIFACT_RUNTIME_SHIM}`;
   const hasHtmlShell = /<html[\s>]/i.test(rawHtml);
 
   if (hasHtmlShell) {
@@ -145,13 +199,70 @@ export function buildSandboxedHtmlDocument(rawHtml: string): string {
 <meta charset="utf-8" />
 ${injectedHead}
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; margin: 16px; color: #1a1917; background: #ffffff; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 16px; color: ${baseFg}; background: ${baseBg}; }
 </style>
 </head>
 <body>
 ${rawHtml}
 </body>
 </html>`;
+}
+
+function normalizeRelativeRef(refPath: string): string {
+  return refPath
+    .replace(/[?#].*$/, '')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '')
+    .toLowerCase();
+}
+
+function findMatchingProjectFile(
+  refPath: string,
+  files: Array<{ path: string; language: string; code: string }>,
+): { path: string; language: string; code: string } | undefined {
+  const norm = normalizeRelativeRef(refPath);
+  if (!norm || /^(?:https?:|data:|blob:)/i.test(refPath)) return undefined;
+  return (
+    files.find((f) => normalizeRelativeRef(f.path) === norm) ??
+    files.find((f) => normalizeRelativeRef(f.path).endsWith(`/${norm}`))
+  );
+}
+
+/**
+ * Inlines sibling stylesheet and script files from a multi-file Canvas bundle into the target
+ * HTML document before wrapping it with the strict zero-network sandbox CSP shell.
+ */
+export function buildSandboxedMultiFileHtmlDocument(
+  rawHtml: string,
+  allFiles: Array<{ path: string; language: string; code: string }>,
+  options?: { theme?: 'light' | 'dark' },
+): string {
+  if (!allFiles.length) {
+    return buildSandboxedHtmlDocument(rawHtml, options);
+  }
+
+  let bundled = rawHtml.replace(
+    /<link\b[^>]*rel=["']?stylesheet["']?[^>]*href=["']([^"']+)["'][^>]*\/?>|<link\b[^>]*href=["']([^"']+)["'][^>]*rel=["']?stylesheet["']?[^>]*\/?>/gi,
+    (fullMatch, hrefA?: string, hrefB?: string) => {
+      const targetHref = hrefA || hrefB || '';
+      const matched = findMatchingProjectFile(targetHref, allFiles);
+      if (!matched) return fullMatch;
+      const safeCss = matched.code.replace(/<\/style/gi, '<\\/style');
+      return `<style data-bundled-file="${matched.path.replace(/"/g, '&quot;')}">\n${safeCss}\n</style>`;
+    },
+  );
+
+  bundled = bundled.replace(
+    /<script\b([^>]*)src=["']([^"']+)["']([^>]*)>\s*<\/script>/gi,
+    (fullMatch, _preAttrs: string, srcVal: string) => {
+      const matched = findMatchingProjectFile(srcVal, allFiles);
+      if (!matched) return fullMatch;
+      const safeJs = matched.code.replace(/<\/script/gi, '<\\/script');
+      return `<script data-bundled-file="${matched.path.replace(/"/g, '&quot;')}">\n${safeJs}\n</script>`;
+    },
+  );
+
+  return buildSandboxedHtmlDocument(bundled, options);
 }
 
 export function buildSandboxedSvgDocument(rawSvg: string): string {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.2 — Artifact Preview & Canvas Studio Overhaul
+- **Sandbox Handshake & Rendering Fixes (`web/src/components/ArtifactPanel.tsx`, `web/public/artifact-sandbox.html`, `web/src/lib/sanitize.ts`)**:
+  - Fixed the `v2` `Canvas -> Apply & Preview` and tab-switch blank/dead iframe race condition caused by stale `iframeLoadedRef` state when remounting `<iframe key={renderKey}>`. Replaced with lifecycle-reset handshake refs, `artifact-ping` recovery, and explicit `artifact-rendered` acknowledgment.
+  - Added multi-file HTML `<link rel="stylesheet">` / `<script src>` bundling (`buildSandboxedMultiFileHtmlDocument`) and multi-file React local relative imports + CSS bundling (`buildJsxSandboxDocument`) plus upgraded inline Lucide SVG icon fallbacks.
+  - Added captured `console.*` streaming + blocked external CDN (`securitypolicyviolation`) telemetry into a collapsible **Sandbox Console** drawer with 1-click **Fix with AI** and **Inline offline with AI** actions.
+- **Studio Header & Controls (`web/src/components/ArtifactPanel.tsx`)**:
+  - Rebuilt the cramped `56px` panel header into a crisp non-clipping two-row header so titles, `vN` badges, and security pills never truncate or wrap awkwardly.
+  - Added Desktop / Tablet (`768px`) / Mobile (`375px`) viewport switcher, Light/Dark preview surface toggle, Expand/Fullscreen Studio overlay (`Esc` to collapse), draggable left-edge resize handle (`420px–920px`), lazy syntax-highlighted `Code` viewer with line numbers & wrap toggle, `+ Add file` creator, and `Live sync` / `Ctrl+Enter` apply in `Canvas`.
+
 ## 1.2.1 — Response Speed, Reasoning Depth Controls, Model-D Repair & Task Naming
 - **Speed & Reliability Fixes (`server/src/`)**:
   - Added explicit `depth` selector (`'fast' | 'balanced' | 'deep'`) across API schema, `pipeline.ts`, `orchestrator.ts`, `TopBar.tsx`, and `/fast` `/balanced` `/deep` composer commands. Eliminated forced 16,384-token silent thinking stalls in `fast` (`~0.8s-2s`) and `balanced` (`~1k` capped `reasoning_budget`, strictly `< max_tokens`) modes so queries never exhaust tokens silently and falsely trigger Retry.

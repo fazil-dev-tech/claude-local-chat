@@ -256,7 +256,15 @@ export function extractLargeArtifact(
     if (!blk.mappedPreview) continue;
     const lineCount = blk.code.split(/\r?\n/).length;
     const minChars =
-      blk.mappedPreview === 'mermaid' ? 16 : blk.mappedPreview === 'jsx' || blk.mappedPreview === 'tsx' ? 40 : 120;
+      blk.mappedPreview === 'mermaid'
+        ? 16
+        : blk.mappedPreview === 'svg'
+          ? 32
+          : blk.mappedPreview === 'jsx' || blk.mappedPreview === 'tsx'
+            ? 36
+            : blk.mappedPreview === 'html'
+              ? 40
+              : 120;
     const minLines = blk.mappedPreview === 'mermaid' ? 2 : 5;
     if (blk.code.length < minChars && lineCount < minLines) continue;
 

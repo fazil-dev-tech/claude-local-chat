@@ -105,6 +105,23 @@ test.describe('Claude Local Chat E2E Smoke Suite', () => {
     await expect(artifactFrame.locator('#count')).toHaveText('0', { timeout: 10000 });
     await artifactFrame.locator('#btn').click();
     await expect(artifactFrame.locator('#count')).toHaveText('1', { timeout: 5000 });
+
+    // Edit to v2 in Canvas, apply & verify v2 HTML renders (no blank frame) + console log capture + viewport toggle
+    await panel.getByRole('button', { name: 'Canvas' }).click();
+    await panel
+      .getByLabel('Canvas code editor')
+      .fill(
+        '<!doctype html><html><body><h1 id="v2-heading">Version Two Ready</h1><script>console.log("v2 booted");</script></body></html>',
+      );
+    await panel.getByRole('button', { name: /Apply/i }).click();
+    await expect(panel.frameLocator('iframe').locator('#v2-heading')).toHaveText('Version Two Ready', {
+      timeout: 10000,
+    });
+    await panel.getByLabel('Toggle sandbox console').click();
+    await expect(panel.getByTestId('artifact-console')).toContainText('v2 booted');
+    await panel.getByLabel('Mobile width (375px)').click();
+    await expect(panel.locator('iframe')).toHaveCSS('width', '375px');
+
     await page.getByLabel('Close artifact panel').click();
 
     // 9. New chat + Multi-Agent Parallel DAG Orchestration + Inspector Modal + Auto-Title

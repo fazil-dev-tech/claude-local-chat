@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { computeUnifiedDiff } from '../../web/src/lib/diff';
 import { buildJsxSandboxDocument, compileJsxForSandbox } from '../../web/src/lib/jsxSandbox';
 import { extractLargeArtifact } from '../../web/src/lib/markdownStreaming';
+import { buildSandboxedMultiFileHtmlDocument } from '../../web/src/lib/sanitize';
 import { buildProjectZipBytes } from '../../web/src/lib/zipExport';
 import type { AgentRunTrace } from '../../web/src/types/chat';
 
@@ -99,5 +100,38 @@ export default function App() {
 
     const mermaidArt = extractLargeArtifact('```mermaid\nflowchart TD\n  A --> B\n```', 'm-3');
     expect(mermaidArt?.language).toBe('mermaid');
+  });
+
+  it('bundles multi-file HTML CSS/JS and multi-file TSX relative imports safely offline', () => {
+    const htmlDoc = buildSandboxedMultiFileHtmlDocument(
+      '<!doctype html><html><head><link rel="stylesheet" href="./styles.css"></head><body><h1>Hi</h1><script src="app.js"></script></body></html>',
+      [
+        { path: 'index.html', language: 'html', code: '<h1>Hi</h1>' },
+        { path: 'styles.css', language: 'css', code: 'body { color: teal; }' },
+        { path: 'app.js', language: 'js', code: 'console.log("ready");' },
+      ],
+    );
+    expect(htmlDoc).toContain('<style data-bundled-file="styles.css">');
+    expect(htmlDoc).toContain('body { color: teal; }');
+    expect(htmlDoc).toContain('<script data-bundled-file="app.js">');
+    expect(htmlDoc).toContain('console.log("ready");');
+    expect(htmlDoc).toContain('artifact-console');
+
+    const tsxBundle = buildJsxSandboxDocument(
+      `import { greet } from './utils';\nexport default function App() { return <div>{greet('World')}</div>; }`,
+      'window.__SANDBOX_REACT__={};window.__SANDBOX_REACT_DOM__={};',
+      'tsx',
+      {
+        entryPath: 'src/App.tsx',
+        projectFiles: [
+          { path: 'src/App.tsx', language: 'tsx', code: '' },
+          { path: 'src/utils.ts', language: 'ts', code: 'export const greet = (n: string) => `Hi ${n}`;' },
+          { path: 'src/app.css', language: 'css', code: '.card { padding: 8px; }' },
+        ],
+      },
+    );
+    expect(tsxBundle.compileError).toBeUndefined();
+    expect(tsxBundle.html).toContain('src/utils.ts');
+    expect(tsxBundle.html).toContain('.card { padding: 8px; }');
   });
 });

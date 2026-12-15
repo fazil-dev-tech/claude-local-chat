@@ -38,7 +38,15 @@ export function CodeBlock({ language, rawText, children, onOpenArtifact }: CodeB
   const artifactKind = PREVIEWABLE_LANGS[cleanLang];
   const lineCount = rawText.split(/\r?\n/).length;
   const minChars =
-    artifactKind === 'mermaid' ? 16 : artifactKind === 'jsx' || artifactKind === 'tsx' ? 40 : 120;
+    artifactKind === 'mermaid'
+      ? 16
+      : artifactKind === 'svg'
+        ? 32
+        : artifactKind === 'jsx' || artifactKind === 'tsx'
+          ? 36
+          : artifactKind === 'html'
+            ? 40
+            : 120;
   const minLines = artifactKind === 'mermaid' ? 2 : 5;
 
   const canPreview =
