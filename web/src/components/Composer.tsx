@@ -423,12 +423,12 @@ export function Composer() {
     filteredSlashCommands.length > 0 ? slashIndex % filteredSlashCommands.length : 0;
 
   return (
-    <div className="shrink-0 border-t border-[var(--border-subtle)]/70 bg-[var(--bg-main)] px-3 pb-3 pt-2 sm:px-6 sm:pb-4">
+    <div className="shrink-0 border-t border-[var(--border-subtle)]/60 bg-[var(--bg-glass-bar)] px-3 pb-3 pt-2 backdrop-blur-md sm:px-6 sm:pb-4">
       <div
-        className={`relative mx-auto w-full max-w-[768px] rounded-2xl border bg-[var(--bg-surface)] shadow-sm transition ${
+        className={`glass-surface relative mx-auto w-full max-w-[768px] rounded-2xl border transition ${
           isDragging
             ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]'
-            : 'border-[var(--border-subtle)] focus-within:border-[var(--border-strong)]'
+            : 'border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]'
         }`}
         onDragOver={(e) => {
           e.preventDefault();
@@ -452,7 +452,7 @@ export function Composer() {
             role="listbox"
             aria-label="Slash commands"
             data-testid="slash-command-menu"
-            className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-64 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
+            className="glass-popover absolute bottom-full left-0 right-0 z-20 mb-2 max-h-64 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] p-1.5 shadow-xl"
           >
             <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
               <Slash className="h-3 w-3 text-[var(--accent)]" />
@@ -489,7 +489,7 @@ export function Composer() {
             role="listbox"
             aria-label="Context mentions"
             data-testid="mention-menu"
-            className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-52 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
+            className="glass-popover absolute bottom-full left-0 right-0 z-20 mb-2 max-h-52 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] p-1.5 shadow-xl"
           >
             <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
               <AtSign className="h-3 w-3 text-[var(--accent)]" />
@@ -513,7 +513,7 @@ export function Composer() {
 
         {/* Prompt Library Quick Popover */}
         {showTemplatePicker && (
-          <div className="absolute bottom-full left-0 right-0 z-20 mb-2 max-h-60 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 shadow-xl">
+          <div className="glass-popover absolute bottom-full left-0 right-0 z-20 mb-2 max-h-60 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] p-2 shadow-xl">
             <div className="mb-1 flex items-center justify-between px-2 text-[11px] font-semibold text-[var(--text-secondary)]">
               <span>Prompt Library</span>
               <button

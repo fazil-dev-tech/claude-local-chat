@@ -1,3 +1,24 @@
+<div align="center">
+
+<img src="docs/assets/hero-banner.svg" alt="Claude Local Chat — Multi-Model &amp; Multi-Agent AI Workspace" width="100%" />
+
+<br />
+
+<h3>Localhost-Only &amp; Vercel-Ready Multi-Model Chat Workspace · 7-Mode DAG Orchestration · Warm Crystal Glass UI</h3>
+
+<p>
+  <a href="https://claude-local-chat.vercel.app"><img src="https://img.shields.io/badge/Live_Demo-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
+  <img src="https://img.shields.io/badge/React_19-Vite_8-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19 + Vite 8" />
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-v4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white" alt="Tailwind CSS v4" />
+  <img src="https://img.shields.io/badge/Vitest-50%2F50_Passed-10B981?style=for-the-badge&logo=vitest&logoColor=white" alt="50/50 Tests Pass" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge" alt="MIT License" /></a>
+</p>
+
+</div>
+
+---
+
 # Claude Local — Localhost-Only Multi-Model & Multi-Agent Chat Workspace
 
 A production-quality, localhost-only (`127.0.0.1`) & Vercel-ready web chat workspace inspired by Claude, Claude Code, ChatGPT, and Gemini. Chat with up to **4 LLM/multimodal APIs** (plus **2 image generation endpoints** via sandboxed agent tools), switch between single-model chat, custom-pair side-by-side Compare mode, and a **7-mode Multi-Agent DAG Orchestration Layer** (including **Deep Research** with SSRF-safe `web_search` & `fetch_url` tools), collaborate inside an interactive **Canvas & Multi-File ZIP Workspace** with live React JSX/TSX and Mermaid previews, organize chats inside **Projects + Knowledge Docs**, **Personas**, **Persistent Memory**, and **Slash Commands**, and keep 100% of your history locally in your browser with zero server-side database.

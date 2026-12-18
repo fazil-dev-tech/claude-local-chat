@@ -146,7 +146,7 @@ export function TopBar({ sidebarOpen, onToggleSidebar, onOpenSettings }: TopBarP
 
   return (
     <>
-    <header className="sticky top-0 z-20 flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-main)]/90 px-3 py-1.5 backdrop-blur-md sm:flex-nowrap sm:px-4">
+    <header className="glass-bar sticky top-0 z-20 flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)]/80 px-3 py-1.5 sm:flex-nowrap sm:px-4">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
         <button
           type="button"

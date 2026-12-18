@@ -135,7 +135,7 @@ export function Sidebar({
 
       <aside
         aria-label="Conversation history"
-        className={`fixed inset-y-0 left-0 z-40 flex w-72 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] transition-all duration-200 lg:static ${
+        className={`glass-sidebar fixed inset-y-0 left-0 z-40 flex w-72 shrink-0 flex-col border-r border-[var(--border-subtle)]/80 transition-all duration-200 lg:static ${
           isOpen ? 'translate-x-0' : '-translate-x-full lg:hidden'
         }`}
       >
